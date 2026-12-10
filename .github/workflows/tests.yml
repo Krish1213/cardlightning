@@ -6,6 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Windows runner 的控制台默认是 cp1252，Python 打印中文会 UnicodeEncodeError；
+# 统一强制 UTF-8，避免「内容没问题却因为打印崩了」导致 CI 红。
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
 jobs:
   unittest:
     runs-on: windows-latest
