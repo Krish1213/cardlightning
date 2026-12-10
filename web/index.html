@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-accent="violet">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>英语快卡 CardLightning</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-cards" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h7A2.5 2.5 0 0 1 16 8.5v9A2.5 2.5 0 0 1 13.5 20h-7A2.5 2.5 0 0 1 4 17.5v-9Z"/><path d="M8.2 3.6h8.1a3 3 0 0 1 3 3v9.3"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
+  <symbol id="i-library" viewBox="0 0 24 24"><ellipse cx="12" cy="6.2" rx="7.2" ry="2.9"/><path d="M4.8 6.2v5.4c0 1.6 3.2 2.9 7.2 2.9s7.2-1.3 7.2-2.9V6.2"/><path d="M4.8 11.9v5.6c0 1.6 3.2 2.9 7.2 2.9s7.2-1.3 7.2-2.9v-5.6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 14.4a1.6 1.6 0 0 0 .3 1.8l.1.1a1.9 1.9 0 1 1-2.7 2.7l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a1.9 1.9 0 1 1-3.9 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a1.9 1.9 0 1 1-2.7-2.7l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a1.9 1.9 0 1 1 0-3.9h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8L4.2 8a1.9 1.9 0 1 1 2.7-2.7l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V4a1.9 1.9 0 1 1 3.9 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1A1.9 1.9 0 1 1 19.5 8l-.1.1a1.6 1.6 0 0 0-.3 1.8V10a1.6 1.6 0 0 0 1.5 1h.2a1.9 1.9 0 1 1 0 3.9h-.1a1.6 1.6 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11.5 5.5-6.4 6.5 6.4 6.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4.5 9.5h9.2a5.3 5.3 0 0 1 0 10.6H9"/><path d="M8 5.5 4.2 9.4l3.9 3.9"/></symbol>
+  <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4.5v10"/><path d="m7.8 10.4 4.2 4.2 4.2-4.2"/><path d="M4.5 16.5v1.9a1.6 1.6 0 0 0 1.6 1.6h11.8a1.6 1.6 0 0 0 1.6-1.6v-1.9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.8 6.8h14.4"/><path d="M9.4 6.8V4.9c0-.7.6-1.2 1.3-1.2h2.6c.7 0 1.3.5 1.3 1.2v1.9"/><path d="M6.6 6.8l.8 12.1c.1 1 .9 1.7 1.9 1.7h5.4c1 0 1.8-.7 1.9-1.7l.8-12.1"/><path d="M10.4 10.5v6"/><path d="M13.6 10.5v6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v10.2"/><path d="m7.9 9.8 4.1 4.2 4.1-4.2"/><path d="M4.5 15.9v2.4a1.7 1.7 0 0 0 1.7 1.7h11.6a1.7 1.7 0 0 0 1.7-1.7v-2.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.6 4.2 4.2 8.8-9"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="m8.4 12.3 2.5 2.5 4.7-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11"/><path d="m17.5 6.5-11 11"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.9 12S6.5 5.9 12 5.9 21.1 12 21.1 12 17.5 18.1 12 18.1 2.9 12 2.9 12Z"/><circle cx="12" cy="12" r="2.9"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4.2 8.4C3.3 9.5 2.9 12 2.9 12s3.6 6.1 9.1 6.1c1.5 0 2.8-.4 4-1"/><path d="M18.3 15.2c1.6-1.6 2.8-3.2 2.8-3.2S17.5 5.9 12 5.9c-.9 0-1.8.2-2.6.5"/><path d="M10.1 10.2a2.7 2.7 0 0 0 3.7 3.7"/><path d="m4 4 16 16"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.8 7.6c0-1 .8-1.8 1.8-1.8h3.3l1.9 2.3h7.6c1 0 1.8.8 1.8 1.8v7.9c0 1-.8 1.8-1.8 1.8H5.6c-1 0-1.8-.8-1.8-1.8V7.6Z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 3.5 5.9 13.1h5l-1.1 7.4 7.3-9.6h-5l1.1-7.4Z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M9.7 9.4a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1 .9-1 1.6v.4"/><path d="M12 16.9h.01"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="m7.5 14.5 4.5 4.5 4.5-4.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8.5 10 3.5 3.6 3.5-3.6"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.6a8.4 8.4 0 1 0 0 16.8c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8h1.6a4.2 4.2 0 0 0 4.2-4.2c0-3.7-3.7-6.6-8.4-6.6Z"/><circle cx="8.2" cy="10.2" r=".9" fill="currentColor" stroke="none"/><circle cx="11.4" cy="7.6" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2"/><path d="M12 8.1h.01"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.6"/><path d="M3.6 9.6h16.8"/><path d="M9 9.6v9.8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.2 12a7.2 7.2 0 1 1-2.4-5.4"/><path d="M19.4 4.6v4.2h-4.2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m4.2 11.6 15.2-6.4-4.9 15.3-3.3-6.1-7-2.8Z"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.9 19.5H5.4c-.8 0-1.5-.7-1.5-1.5v-.1c0-.3.1-.6.3-.8l8.6-9.6c.6-.6 1.5-.6 2.1 0l3.4 3.4c.6.6.6 1.5 0 2.1l-6.3 6.5"/><path d="m8.2 7.9 6.1 6.1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13"/><path d="M5.5 12h13"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.8 12a8.2 8.2 0 1 0 2.6-6"/><path d="M3.6 4.6v4.3h4.3"/><path d="M12 8.2V12l3 1.8"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.6 13.4a3.6 3.6 0 0 0 5.1 0l2.4-2.4a3.6 3.6 0 0 0-5.1-5.1l-1.2 1.2"/><path d="M13.4 10.6a3.6 3.6 0 0 0-5.1 0l-2.4 2.4a3.6 3.6 0 0 0 5.1 5.1l1.2-1.2"/></symbol>
+</svg>
+
+<div class="app">
+
+  <!-- ================= 侧边栏 ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40">
+          <defs>
+            <linearGradient id="brandGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#7B5CFF"/><stop offset="1" stop-color="#FF5EA8"/>
+            </linearGradient>
+          </defs>
+          <rect width="40" height="40" rx="12" fill="url(#brandGrad)"/>
+          <path d="M8.88 32.48 13.53 27.85" stroke="#FFD9EC" stroke-width="4" stroke-linecap="round"/>
+          <path d="M13.53 27.85 23.40 18.00" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+          <path d="M9.86 29.25 12.12 31.51M11.31 27.80 13.57 30.07" stroke="#FF8BBF" stroke-width="0.9" stroke-linecap="round"/>
+          <polygon points="29.88,5.44 31.00,10.40 35.96,11.52 31.00,12.64 29.88,17.60 28.76,12.64 23.80,11.52 28.76,10.40" fill="#fff"/>
+          <polygon points="19.48,8.80 20.05,11.11 22.36,11.68 20.05,12.25 19.48,14.56 18.91,12.25 16.60,11.68 18.91,11.11" fill="#fff" opacity=".94"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">英语快卡</span>
+        <span class="brand-sub">CardLightning</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="create">
+        <svg class="ico"><use href="#i-cards"/></svg><span>制卡</span>
+      </button>
+      <button class="nav-item" data-page="library">
+        <svg class="ico"><use href="#i-library"/></svg><span>卡片数据库</span>
+        <em class="nav-badge" id="navCount" hidden>0</em>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg class="ico"><use href="#i-settings"/></svg><span>设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="help-card" id="helpCard" aria-expanded="true">
+        <button class="help-min" id="btnHelpMin" type="button" title="收起" aria-label="收起「3 分钟上手」">
+          <svg class="ico"><use href="#i-minus"/></svg>
+        </button>
+        <div class="help-orb" aria-hidden="true"><svg class="ico"><use href="#i-help"/></svg></div>
+        <p class="help-title">3 分钟上手</p>
+        <p class="help-desc">从配置 AI 到导入 Anki 的完整流程，含三个最容易踩的坑。</p>
+        <button class="help-btn" id="btnGuide">快速上手</button>
+      </div>
+      <p class="ver" id="verLine">beta 0.1.0 · 便携版</p>
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="main">
+    <header class="topbar">
+      <div class="page-head">
+        <h1 class="page-title" id="pageTitle">开始<em>制卡</em></h1>
+        <p class="page-sub" id="pageSub">录入单词、词组或好句，交给 AI 整理成标准卡片</p>
+      </div>
+      <div class="top-actions">
+        <button class="model-chip" id="modelChip" title="当前使用的 AI 模型">
+          <i class="dot"></i><span id="modelName">未配置</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="view-host" id="viewHost">
+
+      <!-- ---------------- 页面1：制卡 ---------------- -->
+      <section class="view active" id="view-create">
+        <div class="compose-panel">
+          <div class="compose-top">
+            <div class="seg" id="segType" role="tablist">
+              <span class="seg-thumb"></span>
+              <button class="seg-btn active" data-type="word" role="tab">单词</button>
+              <button class="seg-btn" data-type="phrase" role="tab">词组</button>
+              <button class="seg-btn" data-type="sentence" role="tab">好句</button>
+            </div>
+            <div class="compose-actions">
+              <button class="btn btn-ghost" id="btnClear">
+                <svg class="ico"><use href="#i-eraser"/></svg>清空
+              </button>
+              <button class="btn btn-primary" id="btnDraft">
+                <svg class="ico"><use href="#i-spark"/></svg>AI 制卡
+              </button>
+            </div>
+          </div>
+
+          <div class="editor-wrap" id="editorWrap">
+            <textarea id="rawInput" class="editor" spellcheck="false"
+              placeholder="把零散的内容粘进来就行 —— 单词、词性、音标、释义、例句混在一起也没关系。&#10;例如：apple  n. 苹果 /ˈæpl/ 复数 apples  例句：I ate an apple. 我吃了一个苹果。"></textarea>
+            <div class="editor-foot">
+              <button class="link-btn" id="btnSample">填入示例</button>
+              <span class="counter"><b id="charCount">0</b> 字</span>
+            </div>
+          </div>
+
+          <div class="loading-veil" id="loadVeil" hidden>
+            <div class="load-inner">
+              <div class="orbit"><i></i><i></i><i></i></div>
+              <p class="load-title" id="loadTitle">AI 正在解析…</p>
+              <p class="load-sub" id="loadSub">识别已给出的字段并补全缺失信息</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- 页面1b：卡片预览 ---------------- -->
+      <section class="view" id="view-preview">
+        <div class="preview-head">
+          <button class="btn btn-ghost btn-icon" id="btnBack" title="返回">
+            <svg class="ico"><use href="#i-arrow-left"/></svg>
+          </button>
+          <div class="preview-title">
+            <h2>卡片预览</h2>
+            <p><span id="previewType">单词</span> · <span id="previewName">—</span>
+              <span class="rev-tag" id="revTag">初稿</span></p>
+          </div>
+          <div class="preview-actions">
+            <button class="btn btn-primary" id="btnImport">
+              <svg class="ico"><use href="#i-import"/></svg>导入卡片库
+            </button>
+            <button class="btn btn-ghost" id="btnReset" disabled title="回到上一次修改前的卡片内容">
+              <svg class="ico"><use href="#i-undo"/></svg>撤销修改
+            </button>
+          </div>
+        </div>
+
+        <div class="preview-stage" id="previewStage">
+          <figure class="card-slot">
+            <figcaption><span class="face-pill">正面</span><span class="face-hint">Front</span></figcaption>
+            <div class="frame"><iframe id="frameFront" title="卡片正面" sandbox="allow-same-origin"></iframe></div>
+          </figure>
+          <figure class="card-slot">
+            <figcaption>
+              <span class="face-pill back">背面</span><span class="face-hint">Back</span>
+              <span class="edit-hint" id="editHint">可直接编辑</span>
+            </figcaption>
+            <div class="frame frame-edit">
+              <div class="paper" id="backPaper" role="group" aria-label="卡片背面（可编辑）"></div>
+            </div>
+          </figure>
+        </div>
+
+        <div class="dock">
+          <div class="dock-inner">
+            <svg class="ico dock-ico"><use href="#i-spark"/></svg>
+            <textarea id="refineInput" class="dock-input" rows="1" spellcheck="false"
+              placeholder="如需微调，请在此输入微调意见"></textarea>
+            <button class="btn btn-primary btn-submit" id="btnRefine">
+              提交<svg class="ico"><use href="#i-send"/></svg>
+            </button>
+          </div>
+          <p class="dock-tip">微调只改内容本身（换例句、改释义、增删解释），不会改变卡片结构与排版。</p>
+        </div>
+      </section>
+
+      <!-- ---------------- 页面2：卡片库 ---------------- -->
+      <section class="view" id="view-library">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="stat-pills">
+              <span class="stat-pill"><b id="statTotal">0</b> 张卡片</span>
+              <span class="stat-pill warn"><b id="statUnexported">0</b> 未导出</span>
+              <span class="stat-pill ghost">已选 <b id="statSelected">0</b></span>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-ghost" id="btnSelectUnexported">
+              <svg class="ico"><use href="#i-check-circle"/></svg>选中所有未导出
+            </button>
+            <button class="btn btn-ghost" id="btnClearExport">
+              <svg class="ico"><use href="#i-refresh"/></svg>清除导出记录
+            </button>
+            <button class="btn btn-ghost danger" id="btnDelete">
+              <svg class="ico"><use href="#i-trash"/></svg>删除卡片
+            </button>
+            <button class="btn btn-primary" id="btnExport">
+              <svg class="ico"><use href="#i-download"/></svg>导出卡片为 CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <label class="cb"><input type="checkbox" id="checkAll"><span></span></label>
+                </th>
+                <th class="sortable" data-sort="name">卡片名称<svg class="ico sort-ico"><use href="#i-sort"/></svg></th>
+                <th class="sortable col-type" data-sort="type">卡片类别<svg class="ico sort-ico"><use href="#i-sort"/></svg></th>
+                <th class="sortable col-time" data-sort="created_at">制卡时间<svg class="ico sort-ico"><use href="#i-sort"/></svg></th>
+                <th class="sortable col-time" data-sort="last_exported_at">最后导出卡片时间<svg class="ico sort-ico"><use href="#i-sort"/></svg></th>
+              </tr>
+            </thead>
+            <tbody id="cardBody"></tbody>
+          </table>
+          <div class="empty-state" id="libEmpty" hidden>
+            <div class="empty-art"><svg class="ico"><use href="#i-cards"/></svg></div>
+            <p class="empty-title">卡片数据库还是空的</p>
+            <p class="empty-sub">去「制卡」页面录入第一条内容，确认后点击「导入卡片库」。</p>
+            <button class="btn btn-soft" id="btnGoCreate">去制卡</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- 页面3：设置 ---------------- -->
+      <section class="view" id="view-settings">
+        <div class="settings-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-ico"><svg class="ico"><use href="#i-bolt"/></svg></div>
+              <div>
+                <h3>AI 模型</h3>
+                <p>制卡与微调均调用该模型；全部走 OpenAI 兼容协议</p>
+              </div>
+              <button class="btn btn-primary head-save" id="btnSaveAI">
+                <svg class="ico"><use href="#i-check"/></svg>保存配置
+              </button>
+            </div>
+
+            <div class="provider-grid" id="providerGrid"></div>
+
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">API Key</span>
+                <span class="input-wrap">
+                  <input id="inpKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+                  <button class="icon-btn tiny" id="btnToggleKey" title="显示/隐藏">
+                    <svg class="ico"><use href="#i-eye"/></svg>
+                  </button>
+                </span>
+                <span class="field-hint" id="keyHint">Key 只保存在本机，使用 Windows DPAPI 加密</span>
+              </label>
+            </div>
+
+            <div class="field-row two">
+              <label class="field">
+                <span class="field-label">Base URL</span>
+                <input id="inpBase" type="text" spellcheck="false" placeholder="https://api.deepseek.com">
+                <span class="field-hint" id="endpointHint" title="若该地址返回 404，程序会自动改用不带 /v1 的写法重试"></span>
+              </label>
+              <label class="field">
+                <span class="field-label">模型名</span>
+                <input id="inpModel" type="text" spellcheck="false" placeholder="deepseek-flash">
+                <div class="model-chips" id="modelChips"></div>
+                <span class="field-hint" id="modelHint">须与账号已开通的模型一致，点标签可快速切换</span>
+              </label>
+            </div>
+
+            <div class="field-row two row-inline">
+              <label class="field short-field">
+                <span class="field-label">超时（秒）</span>
+                <input id="inpTimeout" type="number" min="20" max="300" step="10" value="90">
+                <span class="field-hint">网络慢或开了思考模式时可调大</span>
+              </label>
+              <div class="inline-switch">
+                <div>
+                  <p class="switch-title">结构化输出</p>
+                  <p class="switch-desc">response_format=json_object；不支持时自动降级</p>
+                </div>
+                <label class="switch"><input type="checkbox" id="swJson" checked><span></span></label>
+              </div>
+            </div>
+
+            <!-- 高级参数：按服务商动态渲染，spec 由后端 params.py 提供 -->
+            <div class="adv" id="advBlock">
+              <button class="adv-head" id="btnAdv" aria-expanded="false" type="button">
+                <span class="adv-title">
+                  <svg class="ico"><use href="#i-settings"/></svg>高级参数
+                </span>
+                <span class="adv-badge" id="advBadge">—</span>
+                <svg class="ico chev"><use href="#i-chevron"/></svg>
+              </button>
+              <div class="adv-body" id="advBody" hidden>
+                <div class="eff-line">
+                  <span class="eff-label">生效参数</span>
+                  <div class="eff-summary" id="effSummary">—</div>
+                </div>
+                <div class="param-notice" id="paramNotice" hidden></div>
+                <div class="param-groups" id="paramGroups"></div>
+
+                <label class="field extra-field">
+                  <span class="field-label">额外参数（JSON，可选）</span>
+                  <textarea id="inpExtra" rows="3" spellcheck="false"
+                            placeholder='{"num_ctx": 8192}'></textarea>
+                  <span class="field-hint" id="extraHint">
+                    透传给接口的任意字段，适合网关专有参数（如 Ollama 的 num_ctx）；
+                    model / messages / stream 不可覆盖
+                  </span>
+                </label>
+
+                <div class="adv-foot">
+                  <button class="btn btn-ghost tiny-btn" id="btnResetParams" type="button">
+                    <svg class="ico"><use href="#i-refresh"/></svg>恢复本服务商默认
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-actions">
+              <button class="btn btn-ghost" id="btnTest">
+                <svg class="ico"><use href="#i-link"/></svg>测试连接
+              </button>
+              <span class="test-result" id="testResult"></span>
+            </div>
+          </div>
+
+          <div class="side-stack">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-ico"><svg class="ico"><use href="#i-palette"/></svg></div>
+                <div><h3>主题</h3><p>界面外观与强调色</p></div>
+              </div>
+              <div class="theme-cards" id="themeCards">
+                <button class="theme-card" data-theme="light">
+                  <span class="theme-preview light"></span><span>浅色</span>
+                </button>
+                <button class="theme-card" data-theme="dark">
+                  <span class="theme-preview dark"></span><span>深色</span>
+                </button>
+                <button class="theme-card" data-theme="system">
+                  <span class="theme-preview system"></span><span>跟随系统</span>
+                </button>
+              </div>
+              <p class="field-label" style="margin-top:14px">强调色</p>
+              <div class="accent-row" id="accentRow">
+                <button class="accent-dot" data-accent="violet" title="紫罗兰"></button>
+                <button class="accent-dot" data-accent="rose" title="玫瑰"></button>
+                <button class="accent-dot" data-accent="ocean" title="海蓝"></button>
+                <button class="accent-dot" data-accent="forest" title="森绿"></button>
+                <button class="accent-dot" data-accent="amber" title="琥珀"></button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-ico"><svg class="ico"><use href="#i-info"/></svg></div>
+                <div><h3>关于</h3><p>版本、数据位置与帮助</p></div>
+              </div>
+              <div class="about-rows">
+                <div class="about-row"><span>版本</span>
+                  <b id="aboutVer" class="ver-badge">beta 0.1.0</b></div>
+                <div class="about-row"><span>数据目录</span>
+                  <code id="aboutData">—</code></div>
+                <div class="about-row"><span>运行模式</span><b id="aboutMode">portable</b></div>
+              </div>
+              <div class="about-actions">
+                <button class="btn btn-ghost" id="btnOpenData"><svg class="ico"><use href="#i-folder"/></svg>数据目录</button>
+                <button class="btn btn-ghost" id="btnOpenExports"><svg class="ico"><use href="#i-download"/></svg>导出目录</button>
+                <button class="btn btn-ghost" id="btnGuideIn"><svg class="ico"><use href="#i-help"/></svg>快速上手</button>
+                <button class="btn btn-ghost" id="btnChangelog"><svg class="ico"><use href="#i-history"/></svg>查看更新记录</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<div class="modal-root" id="modalRoot" hidden>
+  <div class="modal-backdrop"></div>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3 id="modalTitle">提示</h3>
+      <button class="icon-btn tiny" id="modalClose"><svg class="ico"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<!--BOOT_STATE-->
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+name: 功能建议
+description: 提一个改进想法
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前可以先看一眼 `docs/dev/08-交接清单与路线图.md`，有些想法已经在计划里了。
+  - type: textarea
+    id: pain
+    attributes:
+      label: 你遇到的麻烦
+      description: 先说场景，再说方案 —— 这样更容易判断该怎么改
+      placeholder: 我每天要制 30 张卡，现在每次都要手动点…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望的改法
+    validations:
+      required: true
+  - type: textarea
+    id: alt
+    attributes:
+      label: 你考虑过的替代方案
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 这条是否涉及「结构 / 样式」
+      description: 卡片的结构、样式、排序由模板固定（这是项目刻意设计），这类需求可能不会被接受
+      options:
+        - label: 我的需求会改动卡片结构或样式
+          required: false

@@ -1,0 +1,7 @@
+# 运行期（窗口）
+pywebview>=6.0,<7.0
+pythonnet>=3.0.5
+
+# 构建期
+pyinstaller>=6.10
+pillow>=10.0

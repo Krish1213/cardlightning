@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行时数据（绝不入库）
+data/
+*.db
+*.db-wal
+*.db-shm
+diag.log
+*.log
+
+# 产物
+dist/
+build/pyinstaller/
+release/
+.shots/
+
+# 本地开发工具 / 助手记忆（含本机绝对路径，绝不入库）
+.workbuddy/
+.stress
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini

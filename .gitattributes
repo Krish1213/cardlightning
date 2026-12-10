@@ -1,0 +1,21 @@
+# 换行与二进制：避免 Windows / macOS 协作时把 .bat 改成 LF（会导致 cmd 报错）
+* text=auto
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
+
+*.py  text eol=lf
+*.js  text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md  text eol=lf
+*.json text eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.pyd binary
+*.db binary

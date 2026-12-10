@@ -1,0 +1,66 @@
+name: Bug 报告
+description: 报告一个可以复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！为了更快定位，请尽量把下面填完整。
+        **注意：请勿粘贴完整 API Key（打码成 `sk-••••abcd` 即可），也请把截图里的本地路径打码。**
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 软件左下角或「设置 → 关于」里显示的版本号
+      placeholder: beta 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: card-type
+    attributes:
+      label: 卡片类别
+      options:
+        - 单词
+        - 词组
+        - 好句
+        - 与制卡无关（界面 / 设置 / 导出）
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 使用的服务商与模型
+      placeholder: DeepSeek / deepseek-flash
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开软件开始，一步一步写
+      placeholder: |
+        1. 打开制卡页，类别选「词组」
+        2. 输入 shoot up
+        3. 点 AI 制卡
+        4. 背面所有义项都没有例句
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果 / 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图、日志或弹窗文案
+      description: 弹窗里「模型给出的依据」那行很有用，可以直接复制文字
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我确认没有粘贴完整 API Key 或其他私人信息
+          required: true

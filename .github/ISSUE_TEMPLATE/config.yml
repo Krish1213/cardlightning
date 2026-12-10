@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题 / 配置求助
+    url: https://github.com/<你的用户名>/<仓库名>/discussions
+    about: 装不上、Key 配不通、Anki 导入不进去，先来这里问，别开 issue
+  - name: 安全漏洞
+    url: https://github.com/<你的用户名>/<仓库名>/security/advisories/new
+    about: 请勿公开提 issue，走私下报告
