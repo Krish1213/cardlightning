@@ -12,21 +12,27 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const TYPE_LABEL = { word: "单词", phrase: "词组", sentence: "好句" };
+  const CARD_TYPES = ["word", "phrase", "sentence"];
   const REQUIRED = { word: "请录入主体单词", phrase: "请录入主体词组", sentence: "请录入主体好句" };
-  const NEED_HINT = {
-    word: "apple  n. 苹果 /ˈæpl/ 复数 apples  例句：I ate an apple. 我吃了一个苹果。",
-    phrase: "look forward to  phr. v. 期待  例句：I look forward to seeing you. 我期待见到你。",
-    sentence: "The early bird catches the worm. 早起的鸟儿有虫吃。",
+  const HEAD_PH = { word: "请输入单词", phrase: "请输入词组", sentence: "请输入好句" };
+  // 底部输入框：卡片制作页一句话承担两件事，卡片编辑页只做微调
+  const DOCK_PH = {
+    create: "输入信息以制卡或进行卡片微调",
+    edit: "如需微调，请在此输入微调意见",
   };
+  // 与后端 models.MAX_RAW_CHARS 同值：超长先提示，不让它悄悄被截
+  const MAX_RAW = 2000;
 
   const S = {
     page: "create",
-    // 制卡流程停在哪一步：compose = 输入态，preview = 已生成卡片（切页后回来要回到同一处）
-    stage: "compose",
     type: "word",
-    raw: "",
-    draft: null,           // { payload, docs, name }
-    undo: [],              // [{payload, docs}]
+    draft: null,           // 当前页面正在编辑的那一张：{ payload, docs, parts, front_parts, name }
+    // 两个页面各自的草稿 —— S.draft 只是「谁在前台」。
+    // 卡片制作与卡片编辑共用同一张工作台，草稿分槽存，切页才不会把对方的卡顶掉。
+    createDraft: null,
+    editDraft: null,       // { id, type, draft, original, exported }
+    dockText: { create: "", edit: "" },
+    undo: [],              // [{payload}]
     history: [],
     rev: 0,
     imported: false,
@@ -173,112 +179,109 @@
   });
 
   /* ------------------------------------------------------------ 导航 */
+  /**
+   * 页面表：卡片制作（create）与卡片编辑（edit）共用同一张工作台 ——
+   * 左正面、右背面、底部一个输入框 —— 所以两者都指向同一个 section，
+   * 差别只在左上角控件、标题和右上角主按钮。手写与 AI 生成也因此共用同一套渲染。
+   */
   const PAGE_META = {
-    create: { title: "开始<em>制卡</em>", sub: "录入单词、词组或好句，交给 AI 整理成标准卡片" },
-    preview: { title: "卡片<em>预览</em>", sub: "确认无误后导入卡片库；不满意就在下方提微调意见" },
-    library: { title: "卡片<em>数据库</em>", sub: "筛选、管理并导出为 Anki 可直接导入的 CSV" },
-    settings: { title: "偏好<em>设置</em>", sub: "配置 AI 模型、界面主题与应用信息" },
+    create: { view: "preview", nav: "create",
+              title: "卡片<em>制作</em>",
+              sub: "直接点卡面手写，或在下方输入信息让 AI 整理成标准卡片" },
+    edit: { view: "preview", nav: "library",
+            title: "卡片<em>编辑</em>", sub: "改完点右上角「保存修改」，写回卡片库里的这张卡" },
+    library: { view: "library", nav: "library",
+               title: "卡片<em>库</em>", sub: "筛选、管理并导出为 Anki 可直接导入的 CSV" },
+    settings: { view: "settings", nav: "settings",
+                title: "偏好<em>设置</em>", sub: "配置 AI 模型、界面主题与应用信息" },
   };
 
-  function go(page) {
-    if (!PAGE_META[page]) return;
-    if (page === "preview" && !S.draft) page = "create";
-    S.page = page;
-    if (page === "create") S.stage = "compose";
-    if (page === "preview") S.stage = "preview";
+  /** 离开工作台前把当前这张卡存回自己的槽，回来时才不会被另一页顶掉 */
+  function stashDraft() {
+    if (S.page === "create" && S.draft) S.createDraft = S.draft;
+    if (S.page === "edit" && S.editDraft && S.draft) S.editDraft.draft = S.draft;
+    if (S.page === "create" || S.page === "edit") S.dockText[S.page] = refineInput.value;
+  }
 
-    $("#pageTitle").innerHTML = PAGE_META[page].title;
-    $("#pageSub").textContent = PAGE_META[page].sub;
-    // 侧边栏高亮跟着「制卡」走：预览页也属于制卡流程
-    const navKey = page === "preview" ? "create" : page;
-    $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === navKey));
+  /** 进入工作台时从槽里取回这张卡（单一入口，避免各处手动同步） */
+  function takeDraft(page) {
+    if (page === "create") return S.createDraft;
+    if (page === "edit") return S.editDraft ? S.editDraft.draft : null;
+    return null;
+  }
+
+  function go(page) {
+    let meta = PAGE_META[page];
+    if (!meta) return;
+    if (page === "edit" && !S.editDraft) page = "library";
+    meta = PAGE_META[page];
+
+    stashDraft();
+    S.page = page;
+    S.draft = takeDraft(page);
+
+    $("#pageTitle").innerHTML = meta.title;
+    $("#pageSub").textContent = meta.sub;
+    $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === meta.nav));
     $$(".view").forEach((v) => v.classList.remove("active"));
-    const target = $("#view-" + page);
+    const target = $("#view-" + meta.view);
     void target.offsetWidth;
     target.classList.add("active");
     $("#viewHost").scrollTop = 0;
-    // 预览页锁死整页滚动，只让卡片内部滚，操作按钮不会被滚出视野
-    $("#viewHost").classList.toggle("is-locked", page === "preview");
+    // 工作台锁死整页滚动，只让卡片内部滚，操作按钮不会被滚出视野
+    const bench = meta.view === "preview";
+    $("#viewHost").classList.toggle("is-locked", bench);
 
+    if (bench) paintBench(page);
     if (page === "library") loadCards();
     if (page === "settings") fillSettings();
-    if (page === "create") setTimeout(layoutSeg, 30);
-    if (page === "preview") requestAnimationFrame(() => { renderPreview(); });
+    if (bench) requestAnimationFrame(() => { renderPreview(); });
+    // 进卡片制作页时手里没卡：开一张空白卡（部件由后端渲染，样式与导出同源）
+    if (page === "create" && !S.draft) loadBlank(S.type, { silent: true });
   }
 
-  /**
-   * 点侧边栏「制卡」：从哪一步离开的就回到哪一步。
-   * 生成卡片后切走 → 回来仍是「卡片预览」（不丢卡）；
-   * 在输入态切走 → 回来仍是输入态（不偷偷跳到上一张卡的预览）。
-   */
+  /** 侧边栏「卡片制作」：手里有卡就接着改，没有就开一张空白卡 */
   function openCreate() {
-    const toPreview = S.stage === "preview" && S.draft && !S.imported;
-    go(toPreview ? "preview" : "create");
+    go("create");
   }
 
   $$(".nav-item").forEach((btn) => btn.addEventListener("click", () => {
-    if (btn.dataset.page === "create") openCreate();
-    else go(btn.dataset.page);
+    go(btn.dataset.page);
     if (history.replaceState) history.replaceState(null, "", "#" + btn.dataset.page);
   }));
 
-  /* ------------------------------------------------------------ 页面1：制卡 */
-  const segBtns = $$("#segType .seg-btn");
-  const segThumb = $("#segType .seg-thumb");
+  /* ------------------------------------------------------------ 卡片制作 / 卡片编辑 */
+  const SEGS = $$(".seg").map((root) => ({
+    root,
+    thumb: root.querySelector(".seg-thumb"),
+    btns: Array.from(root.querySelectorAll(".seg-btn")),
+    scope: root.dataset.seg || "create",
+  }));
 
   function layoutSeg() {
-    const btn = segBtns.find((b) => b.classList.contains("active")) || segBtns[0];
-    if (!btn) return;
-    segThumb.style.width = btn.offsetWidth + "px";
-    segThumb.style.transform = `translateX(${btn.offsetLeft - 4}px)`;
+    SEGS.forEach(({ root, thumb, btns }) => {
+      const btn = btns.find((b) => b.classList.contains("active")) || btns[0];
+      if (!btn || !btn.offsetWidth) return;      // 隐藏时量不到宽度，跳过
+      const pad = parseFloat(getComputedStyle(root).paddingLeft) || 0;
+      thumb.style.width = btn.offsetWidth + "px";
+      thumb.style.transform = `translateX(${btn.offsetLeft - pad}px)`;
+    });
+  }
+
+  function markSegType(type) {
+    SEGS.forEach(({ btns }) => btns.forEach((b) => b.classList.toggle("active", b.dataset.type === type)));
+    layoutSeg();
   }
 
   function setType(type) {
-    S.type = type;
-    segBtns.forEach((b) => b.classList.toggle("active", b.dataset.type === type));
-    layoutSeg();
-    $("#rawInput").placeholder = placeholderFor(type);
+    S.type = CARD_TYPES.includes(type) ? type : "word";
+    markSegType(S.type);
   }
 
-  function placeholderFor(type) {
-    if (type === "word") {
-      return "把零散的内容粘进来就行 —— 单词、词性、音标、释义、例句混在一起也没关系。\n例如：apple  n. 苹果 /ˈæpl/ 复数 apples  例句：I ate an apple. 我吃了一个苹果。";
-    }
-    if (type === "phrase") {
-      return "粘贴词组与已有信息，缺失项 AI 会补全。\n例如：look forward to  phr. v. 期待  例句：I look forward to seeing you. 我期待见到你。";
-    }
-    return "粘贴一句你喜欢的英文句子，AI 会补上中文翻译。\n例如：The early bird catches the worm.";
-  }
-
-  segBtns.forEach((b) => b.addEventListener("click", () => setType(b.dataset.type)));
-  window.addEventListener("resize", () => { layoutSeg(); sizeDock(); fitFrames(); });
-
-  const rawInput = $("#rawInput");
-  rawInput.addEventListener("input", () => {
-    S.raw = rawInput.value;
-    $("#charCount").textContent = S.raw.trim().length;
+  SEGS.forEach(({ btns }) => {
+    btns.forEach((b) => b.addEventListener("click", () => switchType(b.dataset.type)));
   });
-
-  $("#btnClear").addEventListener("click", () => {
-    rawInput.value = "";
-    S.raw = "";
-    $("#charCount").textContent = "0";
-    setType("word");
-    // 「清空（含复位）」：把制卡流程也复位回初稿状态，避免下次点「AI 制卡」时残留上一张卡的撤销记录
-    S.draft = null;
-    S.undo = [];
-    S.history = [];
-    S.rev = 0;
-    S.imported = false;
-    S.stage = "compose";
-    rawInput.focus();
-  });
-
-  $("#btnSample").addEventListener("click", () => {
-    rawInput.value = NEED_HINT[S.type];
-    rawInput.dispatchEvent(new Event("input"));
-    rawInput.focus();
-  });
+  window.addEventListener("resize", () => { layoutSeg(); sizeDock(); fitFront(); });
 
   const LOAD_STEPS = [
     "识别已给出的字段…",
@@ -291,7 +294,8 @@
   function setLoading(on) {
     S.busy = on;
     $("#loadVeil").hidden = !on;
-    $("#btnDraft").disabled = on;
+    $("#btnRefine").disabled = on;
+    $("#refineInput").disabled = on;
     const sub = $("#loadSub");
     if (on) {
       let i = 0;
@@ -303,23 +307,42 @@
       }, 1500);
     } else {
       clearInterval(loadTimer);
+      $("#btnRefine").disabled = false;
+      $("#refineInput").disabled = false;
     }
   }
+
+  /** 卡片还空着 → 提交就是「制卡」；卡上已经有内容 → 提交就是「微调」 */
+  function isBlankCard() {
+    const p = S.draft && S.draft.payload;
+    if (!p) return true;
+    if ((p.headword || "").trim() || (p.translation || "").trim()) return false;
+    return !(p.senses || []).some((s) => (s.meaning || "").trim() || (s.pos || "").trim()
+      || (s.phonetic || "").trim() || (s.plural || "").trim()
+      || (s.examples || []).some((e) => (e.en || "").trim() || (e.zh || "").trim()));
+  }
+
+  function focusDock() { refineInput.focus(); }
 
   async function doDraft(opts) {
     if (S.busy) return;
     const allowMulti = !!(opts && opts.allowMulti);
-    const raw = rawInput.value.trim();
+    const allowLongWord = !!(opts && opts.allowLongWord);
+    const raw = refineInput.value.trim();
     if (!raw) {
-      modal({ title: "还差一点内容", body: `<p class="quote bad">${REQUIRED[S.type]}</p><p>请先在输入框里录入${TYPE_LABEL[S.type]}，再点击「AI 制卡」。</p>` });
-      rawInput.focus();
+      modal({
+        title: "还差一点内容",
+        body: `<p class="quote bad">${REQUIRED[S.type]}</p>
+               <p>在下方的输入框里写要制卡的${TYPE_LABEL[S.type]}，或者在卡片上直接手写。</p>`,
+      });
+      focusDock();
       return;
     }
     if (!hasModel()) {
       modal({
         title: "尚未配置 AI 模型",
         body: `<p>AI 制卡需要调用大模型。请先到「设置 → AI 模型」填写服务商与 API Key。</p>
-               <p>想先看看成品效果？可以打开一张<b>离线示例卡片</b>（不调用 AI）。</p>`,
+               <p>不想配模型也能用：直接在卡面上手写；或者先打开一张<b>离线示例卡片</b>看看成品长什么样。</p>`,
         actions: [
           { label: "看离线示例", onClick: () => loadDemo(S.type) },
           { label: "去设置", kind: "primary", onClick: () => go("settings") },
@@ -329,30 +352,41 @@
     }
     setLoading(true);
     try {
-      const data = await api("/api/ai/draft", { type: S.type, raw, allow_multi: allowMulti });
+      const data = await api("/api/ai/draft", { type: S.type, raw, allow_multi: allowMulti,
+                                                allow_long_word: allowLongWord });
+      S.type = (data.payload && data.payload.type) || S.type;
+      S.createDraft = data;
       S.draft = data;
-      S.undo = [{ payload: structuredClone(data.payload), docs: data.docs }];
+      S.undo = [{ payload: structuredClone(data.payload) }];
       S.history = [];
       S.rev = 0;
       S.imported = false;
       resetEditState();
-      renderPreview();
-      go("preview");
+      markSegType(S.type);
+      refineInput.value = "";
+      S.dockText.create = "";
+      sizeDock();
+      if (S.page !== "create") go("create");
+      else renderPreview();
       if (data.notes && data.notes.length) {
-        toast(data.notes[0], { icon: "info", title: "已按你的原文保留" });
+        toast(data.notes.join(" · "), { icon: "info", title: "已按你的原文保留" });
       }
     } catch (err) {
       if (err.code === "multiple_entries") {
+        // 只列前 5 条：粘几十句进来时弹窗不该被列表撑爆
         const entries = err.entries || [];
-        const list = entries.map((x) => `<li>${esc(x)}</li>`).join("");
+        const shown = entries.slice(0, 5);
+        const list = shown.map((x) => `<li>${esc(x)}</li>`).join("");
+        const more = entries.length > shown.length
+          ? `<p style="color:var(--muted);font-size:12px">等 ${entries.length} 条</p>` : "";
         modal({
           title: "一次只能生成一张卡片",
-          body: `<p>输入里检测到 ${entries.length} 个主体：</p><ul>${list}</ul>
+          body: `<p>输入里检测到 ${entries.length} 个主体：</p><ul>${list}</ul>${more}
                  <p>一张卡只能有一个主体（单词 / 词组 / 好句）。请把它们拆成多条，分别制卡。</p>
-                 <p style="color:var(--muted);font-size:12px">如果确认这里其实只有一条内容（AI 误判），
+                 <p style="color:var(--muted);font-size:12px">如果确认这里其实只有一条内容（本地粗判误伤），
                  可以点「确认只有一条，继续」。</p>`,
           actions: [
-            { label: "返回修改", kind: "primary", onClick: () => { go("create"); rawInput.focus(); } },
+            { label: "返回修改", kind: "primary", onClick: focusDock },
             { label: "确认只有一条，继续", onClick: () => doDraft({ allowMulti: true }) },
           ],
         });
@@ -363,7 +397,7 @@
           title: "看起来不是英文单词",
           body: `<p>${esc(err.message)}</p>
                  <p style="color:var(--muted);font-size:12px">这是本地拦截，没有消耗模型调用。</p>`,
-          actions: [{ label: "返回修改", kind: "primary", onClick: () => { go("create"); rawInput.focus(); } }],
+          actions: [{ label: "返回修改", kind: "primary", onClick: focusDock }],
         });
       } else if (err.code === "unknown_headword") {
         // 主键层面判定：这个词形本身立不住（不是词 / 只是「猜你想写哪个词」）
@@ -372,8 +406,9 @@
         const useSuggest = sug ? () => {
           const head = String(err.headword || "");
           const re = head ? new RegExp(head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
-          rawInput.value = re ? rawInput.value.replace(re, sug) : sug;
-          $("#charCount").textContent = rawInput.value.trim().length;
+          refineInput.value = re ? refineInput.value.replace(re, sug) : sug;
+          S.dockText.create = refineInput.value;
+          sizeDock();
           doDraft();
         } : null;
         modal({
@@ -382,8 +417,7 @@
             + (hint ? `<p class="quote">模型给出的依据：${esc(hint)}</p>` : "")
             + `<p style="color:var(--muted);font-size:12px">一张卡至少要有一个能解释的主体。如果是专有名词或自造词，把它的解释写进输入框再试即可。</p>`,
           actions: (useSuggest ? [{ label: `改用「${sug}」`, kind: "primary", onClick: useSuggest }] : [])
-            .concat([{ label: "返回修改", kind: useSuggest ? "" : "primary",
-                       onClick: () => { go("create"); rawInput.focus(); } }]),
+            .concat([{ label: "返回修改", kind: useSuggest ? "" : "primary", onClick: focusDock }]),
         });
       } else if (err.code === "wrong_type") {
         // 类别和输入形态不匹配：本地判出来的，零模型调用
@@ -394,9 +428,11 @@
             + `<p style="color:var(--muted);font-size:12px">类别决定卡片的结构：单词卡只有一个主体单词，词组卡支持多个词。换对类别后结构才不会被截断。</p>`,
           actions: [
             { label: `改用「${TYPE_LABEL[next]}」类型`, kind: "primary", onClick: () => {
-              S.type = next; setType(next); doDraft();
+              setType(next); doDraft();
             } },
-            { label: "返回修改", onClick: () => { go("create"); rawInput.focus(); } },
+            // 专有名词（iPhone 15 / New York）确实可能只想当一个词条收，给个出口
+            ...(err.allow_word ? [{ label: "仍按单词卡", onClick: () => doDraft({ allowLongWord: true }) }] : []),
+            { label: "返回修改", onClick: focusDock },
           ],
         });
       } else if (err.code === "headword_changed") {
@@ -404,10 +440,10 @@
           title: "卡片主体和输入不一致",
           body: `<p>${esc(err.message)}</p>
                  <p style="color:var(--muted);font-size:12px">为了避免你记的其实是另一个词，这种情况不会直接出卡。
-                   可以点「返回修改」调整输入，或再点一次「AI 制卡」重试。</p>`,
+                   可以点「返回修改」调整输入，或再点一次「提交」重试。</p>`,
           actions: [
             { label: "重试一次", kind: "primary", onClick: () => doDraft() },
-            { label: "返回修改", onClick: () => { go("create"); rawInput.focus(); } },
+            { label: "返回修改", onClick: focusDock },
           ],
         });
       } else if (err.code === "no_definition") {
@@ -416,7 +452,7 @@
           body: `<p>${esc(err.message)}</p>`,
           actions: [
             { label: "重试一次", kind: "primary", onClick: () => doDraft() },
-            { label: "返回修改", onClick: () => { go("create"); rawInput.focus(); } },
+            { label: "返回修改", onClick: focusDock },
           ],
         });
       } else {
@@ -430,10 +466,6 @@
       setLoading(false);
     }
   }
-  $("#btnDraft").addEventListener("click", doDraft);
-  rawInput.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); doDraft(); }
-  });
 
   function resetEditState() {
     EDIT.open.clear();
@@ -551,15 +583,123 @@
 
   function applyDraft(data, type) {
     S.type = type;
+    S.createDraft = data;
     S.draft = data;
-    S.undo = [{ payload: structuredClone(data.payload), docs: data.docs }];
+    S.undo = [{ payload: structuredClone(data.payload) }];
     S.history = [];
     S.rev = 0;
     S.imported = false;
     resetEditState();
     setType(type);
-    renderPreview();
-    go("preview");
+    if (S.page === "create") renderPreview();
+    else go("create");
+  }
+
+  /* ---------- 卡片制作 / 卡片编辑：共用同一张工作台 ---------- */
+
+  /** 一张什么都没写的卡：卡片制作从这里起步，卡片库里的卡编辑时也从它的结构出发 */
+  function blankPayload(type) {
+    const t = CARD_TYPES.includes(type) ? type : "word";
+    if (t === "sentence") return { type: t, headword: "", translation: "" };
+    const sense = { pos: "", meaning: "", examples: [] };
+    if (t !== "phrase") { sense.phonetic = ""; sense.plural = ""; }
+    return { type: t, headword: "", senses: [sense] };
+  }
+
+  /** 卡片制作：新建一张空白卡（渲染部件由后端出，保证与导出同源） */
+  async function loadBlank(type, opts) {
+    const t = CARD_TYPES.includes(type) ? type : "word";
+    try {
+      const data = await api("/api/render", { type: t, payload: blankPayload(t) });
+      S.type = t;
+      S.createDraft = data;
+      S.draft = data;
+      S.undo = [{ payload: structuredClone(data.payload) }];
+      S.history = [];
+      S.rev = 0;
+      S.imported = false;
+      resetEditState();
+      markSegType(t);
+      go("create");
+      if (!(opts && opts.silent)) toast(`已新建一张空白${TYPE_LABEL[t]}卡，点卡面直接写`, { icon: "plus" });
+    } catch (err) {
+      toast(err.message, { kind: "bad", title: "新建卡片失败" });
+    }
+  }
+
+  /** 卡片制作页左上角切类别：换成一张该类别的新空白卡（有内容时先问一句） */
+  function switchType(type) {
+    if (!CARD_TYPES.includes(type) || type === S.type) { markSegType(S.type); return; }
+    const dirty = !isBlankCard();
+    if (!dirty) { loadBlank(type); return; }
+    markSegType(S.type);
+    modal({
+      title: `换成${TYPE_LABEL[type]}卡？`,
+      body: `<p>当前这张卡里已经写了内容，切换类别会新建一张空白${TYPE_LABEL[type]}卡，现有内容不会保留。</p>`,
+      actions: [
+        { label: "取消" },
+        { label: `新建${TYPE_LABEL[type]}卡`, kind: "primary", onClick: () => loadBlank(type) },
+      ],
+    });
+  }
+
+  /** 清空卡片：正反两面一起复位成一张空白卡（类别不变，底部输入框里的字保留） */
+  function clearCard() {
+    if (!S.draft || S.imported || isBlankCard()) return;
+    const label = TYPE_LABEL[S.type];
+    modal({
+      title: "清空这张卡？",
+      body: `<p>正反两面的主体、释义、例句会一起清掉，回到一张空白的${label}卡。</p>
+             <p>清空之后「撤销修改」就找不回来了。</p>`,
+      actions: [
+        { label: "取消" },
+        {
+          label: "清空卡片", kind: "danger",
+          onClick: async () => {
+            await loadBlank(S.type, { silent: true });
+            const stage = $("#previewStage");
+            stage.animate(
+              [{ opacity: 0.35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
+              { duration: 320, easing: "cubic-bezier(.22,1,.36,1)" }
+            );
+            toast(`已清空，回到空白${TYPE_LABEL[S.type]}卡`, { icon: "eraser" });
+          },
+        },
+      ],
+    });
+  }
+
+  /** 从卡片库点名称进来：载入那张卡，进「卡片编辑」 */
+  async function openEdit(cardId) {
+    const card = S.cards.find((c) => c.id === Number(cardId));
+    if (!card) { toast("这张卡片可能已被删除，请刷新卡片库", { kind: "bad" }); return; }
+    try {
+      const data = await api("/api/render", { type: card.type, payload: card.payload });
+      S.type = card.type;
+      S.editDraft = {
+        id: card.id,
+        type: card.type,
+        draft: data,
+        original: JSON.stringify(data.payload),
+        exported: !!card.exported,
+      };
+      S.draft = data;
+      S.undo = [{ payload: structuredClone(data.payload) }];
+      S.history = [];
+      S.rev = 0;
+      S.imported = false;
+      resetEditState();
+      markSegType(card.type);
+      go("edit");
+    } catch (err) {
+      toast(err.message, { kind: "bad", title: "打开卡片失败" });
+    }
+  }
+
+  /** 编辑页是否改过东西（返回时用来决定要不要问一句） */
+  function editDirty() {
+    if (!S.editDraft || !S.draft) return false;
+    return JSON.stringify(S.draft.payload) !== S.editDraft.original;
   }
 
   async function loadDemo(type) {
@@ -580,6 +720,8 @@
     void tag.offsetWidth;
     tag.classList.add("pop");
     $("#btnReset").disabled = S.imported || S.undo.length <= 1;
+    // 清空卡片：卡上什么都没有时无事可做，直接置灰（编辑页不显示这个按钮）
+    $("#btnClear").disabled = S.imported || !S.draft || isBlankCard();
   }
 
   function renderPreview() {
@@ -587,58 +729,54 @@
     const d = S.draft;
     $("#previewType").textContent = TYPE_LABEL[S.type];
     $("#previewName").textContent = d.name || "—";
-    const hint = $("#editHint");
-    if (hint) hint.textContent = S.imported ? "已导入 · 只读" : "可直接编辑";
     updateRevTag();
-
-    const f1 = $("#frameFront");
-    let pending = 0;
-    const done = () => { if (--pending <= 0) fitFrames(); };
-    // 内容没变就不重新写 srcdoc：从别的页面切回来时不会闪一下白屏
-    if (d.docs && f1.srcdoc !== d.docs.front) { f1.onload = done; pending += 1; f1.srcdoc = d.docs.front; }
+    renderFrontPaper();
     renderBackPaper();
-    setTimeout(fitFrames, 60);
-    if (pending) setTimeout(fitFrames, 300);
-    setImportState();
+    setTimeout(fitFront, 60);
+    setPrimaryAction();
   }
 
-  const FRAME_SCROLL_CSS =
-    "::-webkit-scrollbar{width:9px}" +
-    "::-webkit-scrollbar-track{background:transparent}" +
-    "::-webkit-scrollbar-thumb{background:#e3dcf7;border-radius:9px;border:2px solid transparent;background-clip:padding-box}" +
-    "::-webkit-scrollbar-thumb:hover{background:#cec3ef;background-clip:padding-box}";
+  /* 正反面都是宿主 DOM（不再用 iframe）：样式仍逐字来自 renderer，
+     只是多了一层「编辑容器」—— 所以正面也能像背面一样直接点着改。 */
+  const frontPaper = $("#frontPaper");
+  const backPaper = $("#backPaper");
 
-  /**
-   * 正面仍是 iframe（只读），高度 = 卡片区域可用高度；
-   * 背面是宿主 DOM（可直接编辑），滚动由 .paper 自己负责。
-   */
-  function fitFrames() {
-    const f = $("#frameFront");
-    if (!f || f.clientHeight < 40) return;   // 页面不可见时量不出高度，跳过
-    let doc = null;
-    try { doc = f.contentDocument; } catch (e) { return; }
-    if (!doc || !doc.body) return;
-    const html = doc.documentElement, body = doc.body;
+  function renderFrontPaper() {
+    if (!frontPaper) return;
+    const fp = S.draft && S.draft.front_parts;
+    const locked = !!(S.draft && S.imported);
+    // 正在正面输入时不重建：否则光标、输入法候选框会一起丢
+    if (frontPaper.contains(document.activeElement)) return;
+    const keepScroll = frontPaper.scrollTop;
+    frontPaper.innerHTML = "";
+    frontPaper.classList.toggle("is-locked", locked);
+    if (!fp) return;
 
-    if (!doc.getElementById("lf-scroll-style")) {
-      const style = doc.createElement("style");
-      style.id = "lf-scroll-style";
-      style.textContent = FRAME_SCROLL_CSS;
-      (doc.head || html).appendChild(style);
-    }
+    const center = el("div", "front-center");
+    center.dataset.si = "-1";           // 与背面同构：si=-1 表示字段落在 payload 顶层
+    const shell = el("div", "card-shell");
+    shell.setAttribute("style", fp.shell);
+    const stage = el("div");
+    stage.setAttribute("style", fp.stage);
+    stage.appendChild(fieldNode(
+      { field: fp.head.field || "headword", style: fp.head.style, text: fp.head.text },
+      -1, null, HEAD_PH[S.type] || "点击写主体", "div", locked));
+    shell.appendChild(stage);
+    center.appendChild(shell);
+    frontPaper.appendChild(center);
+    frontPaper.scrollTop = keepScroll;
+    fitFront();
+  }
 
-    html.style.height = "100%";
-    html.style.overflow = "hidden";
-    body.style.height = "100%";
-    body.style.minHeight = "0";
-    body.style.overflowY = "hidden";
-    body.style.justifyContent = "center";
-
-    const shell = body.firstElementChild;
-    const need = shell ? shell.getBoundingClientRect().height : 0;
-    if (need > body.clientHeight + 1) {
-      body.style.justifyContent = "flex-start";
-      body.style.overflowY = "auto";
+  /** 正面：内容比卡面矮就垂直居中，撑破了改顶对齐（与原来 iframe 的处理同一套判断） */
+  function fitFront() {
+    const paper = frontPaper;
+    const center = paper && paper.querySelector(".front-center");
+    if (!center) return;
+    center.classList.remove("is-overflow");
+    const shell = center.firstElementChild;
+    if (shell && shell.getBoundingClientRect().height > center.clientHeight + 1) {
+      center.classList.add("is-overflow");
     }
   }
 
@@ -650,7 +788,6 @@
      是同一份样式来源。控件（× / +）是宿主元素，绝不会进入导出 HTML。
      ============================================================ */
   const EDIT = { snap: null, dirty: false, open: new Set(), timer: 0, drag: null, suppressClick: false };
-  const backPaper = $("#backPaper");
 
   backPaper.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || EDIT.drag || backPaper.classList.contains("is-locked")) return;
@@ -810,10 +947,9 @@
     const shell = el("div", "card-shell");
     shell.setAttribute("style", parts.shell);
 
-    const head = el("div");
-    head.setAttribute("style", parts.head.style);
-    head.textContent = parts.head.text || "";
-    shell.appendChild(head);
+    shell.appendChild(fieldNode(
+      { field: parts.head.field || "headword", style: parts.head.style, text: parts.head.text },
+      -1, null, HEAD_PH[S.type] || "点击写主体", "div", locked));
 
     if (parts.kind === "sentence") {
       const trans = parts.translation;
@@ -882,6 +1018,7 @@
     try {
       const data = await api("/api/render", { type: S.type, payload: S.draft.payload });
       S.draft.parts = data.parts;
+      S.draft.front_parts = data.front_parts;
       S.draft.docs = data.docs;
       S.draft.name = data.name;
       renderPreview();
@@ -954,21 +1091,26 @@
     await rerenderBack();
   }
 
-  backPaper.addEventListener("focusin", (e) => {
+  /* 正反面共用一套字段事件：都挂在工作台上，靠 .edit-field 定位具体字段。
+     这样「在正面写主体」和「在背面写释义」走同一条代码路径，不会两边行为不一致。 */
+  const benchStage = $("#previewStage");
+
+  benchStage.addEventListener("focusin", (e) => {
     const node = e.target.closest(".edit-field");
     if (!node) return;
     EDIT.snap = JSON.stringify(S.draft.payload);
     EDIT.dirty = false;
   });
 
-  backPaper.addEventListener("input", (e) => {
+  benchStage.addEventListener("input", (e) => {
     const node = e.target.closest(".edit-field");
     if (!node) return;
     EDIT.dirty = true;
     setFieldValue(node, node.textContent);
+    if (node.dataset.field === "headword") syncHeadword(node);
   });
 
-  backPaper.addEventListener("focusout", (e) => {
+  benchStage.addEventListener("focusout", (e) => {
     const node = e.target.closest(".edit-field");
     if (!node) return;
     const empty = !node.textContent.trim();
@@ -987,12 +1129,112 @@
     }
   });
 
-  backPaper.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.closest(".edit-field")) {
+  /* ---------- 例句下划线：Ctrl+U ----------
+     只对「例句 / 例句翻译」两个字段生效 —— 主体、释义、词性、音标都不响应。
+     标注按**文字片段**存进 payload（example.hl.en / .hl.zh），渲染仍旧由后端
+     renderer 产出，所以界面上看到的与导出 CSV 里的完全一致；
+     改字之后片段还在就还标、没了就自然失效，不需要维护字符偏移。 */
+  function exFieldOf(node) {
+    if (!node || !node.dataset || node.dataset.ei === undefined) return null;
+    const field = node.dataset.field;
+    if (field !== "en" && field !== "zh") return null;
+    const sense = payloadSense(Number(node.dataset.si));
+    const ex = sense && (sense.examples || [])[Number(node.dataset.ei)];
+    return ex ? { ex, field } : null;
+  }
+
+  function hlNodeOf(range) {
+    const c = range.commonAncestorContainer;
+    const el2 = c && c.nodeType === 3 ? c.parentElement : c;
+    return el2 && el2.closest ? el2.closest(".hl") : null;
+  }
+
+  function toggleMark(node) {
+    const slot = exFieldOf(node);
+    if (!slot) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) {
+      toast("先选中要标注的文字，再按 Ctrl+U", { icon: "info" });
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!node.contains(range.commonAncestorContainer)) return;
+    const text = String(sel.toString()).replace(/\s+/g, " ").trim();
+    if (!text) return;
+    slot.ex.hl = slot.ex.hl || {};
+    const list = Array.isArray(slot.ex.hl[slot.field]) ? slot.ex.hl[slot.field] : [];
+    slot.ex.hl[slot.field] = list;
+
+    const inside = hlNodeOf(range);
+    if (inside) {
+      // 取消：自动标注（主体词）不在名单里，取消不了，也不该取消
+      const idx = list.indexOf(inside.textContent);
+      if (idx < 0) {
+        toast("这是主体词的自动标注，取消不了", { icon: "info" });
+        return;
+      }
+      list.splice(idx, 1);
+      const parent = inside.parentNode;
+      while (inside.firstChild) parent.insertBefore(inside.firstChild, inside);
+      inside.remove();
+      if (!list.length) delete slot.ex.hl[slot.field];
+      pushState();
+      toast("已取消下划线标注", { icon: "info" });
+      return;
+    }
+
+    const style = (S.draft.parts && S.draft.parts.hl_style) || "";
+    const span = document.createElement("span");
+    span.className = "hl";
+    if (style) span.setAttribute("style", style);
+    span.appendChild(range.extractContents());
+    range.insertNode(span);
+    // 光标落到标注后面，可以接着打字
+    sel.removeAllRanges();
+    const after = document.createRange();
+    after.setStartAfter(span);
+    after.collapse(true);
+    sel.addRange(after);
+
+    if (!list.includes(text)) list.push(text);
+    pushState();
+    toast("已加下划线标注（再按 Ctrl+U 取消）", { kind: "ok", icon: "check" });
+  }
+
+  benchStage.addEventListener("keydown", (e) => {
+    const node = e.target.closest(".edit-field");
+    if (!node) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey
+        && (e.key === "u" || e.key === "U")) {
+      // 始终拦下：WebView2 里 Ctrl+U 默认是「查看源码」，绝不能放它过去
+      e.preventDefault();
+      if (!exFieldOf(node)) {
+        toast("下划线标注只用于例句与例句翻译", { icon: "info" });
+        return;
+      }
+      toggleMark(node);
+      return;
+    }
+    if (e.key === "Enter") {
       e.preventDefault();
       e.target.blur();
     }
   });
+
+  /** 主体只存在 payload.headword：改了一侧，另一侧、标题栏、部件缓存要立刻跟上 */
+  function syncHeadword(node) {
+    const text = node.textContent;
+    $$("#previewStage .edit-field[data-field='headword']").forEach((n) => {
+      if (n !== node && n.textContent !== text) n.textContent = text;
+    });
+    const nm = $("#previewName");
+    if (nm) nm.textContent = text.trim() || "—";
+    // 顺手把部件里的文本也改掉：失焦后的重建直接用这份缓存，不改就会把刚写的字刷没
+    if (S.draft) {
+      if (S.draft.front_parts && S.draft.front_parts.head) S.draft.front_parts.head.text = text;
+      if (S.draft.parts && S.draft.parts.head) S.draft.parts.head.text = text;
+    }
+  }
 
   backPaper.addEventListener("click", (e) => {
     if (EDIT.suppressClick) { EDIT.suppressClick = false; return; }   // 刚拖完的那一下点击不当作操作
@@ -1018,7 +1260,7 @@
     }
   });
 
-  backPaper.addEventListener("paste", (e) => {
+  benchStage.addEventListener("paste", (e) => {
     const node = e.target.closest(".edit-field");
     if (!node) return;
     e.preventDefault();
@@ -1026,32 +1268,77 @@
     document.execCommand("insertText", false, text.replace(/\s*\n\s*/g, " "));
   });
 
-  function setImportState() {
+  /** 右上角主按钮随页面变：卡片编辑是「保存修改」，另外两个都是把卡存进卡片库 */
+  function setPrimaryAction() {
     const btn = $("#btnImport");
+    if (!btn) return;
+    if (S.page === "edit") {
+      btn.innerHTML = `${icon("check")}保存修改`;
+      btn.disabled = false;
+      btn.title = "把这次的修改写回这张卡片";
+      return;
+    }
     if (S.imported) {
       btn.innerHTML = `${icon("check")}已导入卡片库`;
       btn.disabled = true;
-    } else {
-      btn.innerHTML = `${icon("import")}导入卡片库`;
-      btn.disabled = false;
+      btn.title = "";
+      return;
     }
+    btn.innerHTML = `${icon("import")}导入卡片库`;
+    btn.disabled = false;
+    btn.title = "";
+  }
+
+  /** 工作台头部：卡片制作与卡片编辑只在这些控件上有差别 */
+  function paintBench(page) {
+    const create = page === "create";
+    const edit = page === "edit";
+    $("#previewH2").textContent = edit ? "卡片编辑" : "卡片制作";
+    // 卡片制作是一级页面（侧边栏已高亮），顶部不再重复标题 / 名称 / 修订标签
+    $("#previewTitle").hidden = create;
+    // 修订标签只在编辑页之外有意义，而编辑页明确不要它 —— 于是它整体不再显示
+    $("#revTag").hidden = true;
+    $("#btnBack").hidden = create;             // 制作页左上角放类型切换器，没有返回键
+    $("#btnBack").title = "返回卡片库";
+    $("#segManual").hidden = !create;
+    // 清空卡片只在制作页出现：编辑页清空等于丢掉库里那张卡的草稿，语义不同
+    $("#btnClear").hidden = !create;
+    if (create) { markSegType(S.type); setTimeout(layoutSeg, 20); }
+    // 底部输入框：制作页「制卡或微调」，编辑页只做微调
+    refineInput.placeholder = create ? DOCK_PH.create : DOCK_PH.edit;
+    refineInput.value = S.dockText[create ? "create" : "edit"] || "";
+    refineInput.title = create && isBlankCard()
+      ? "当前卡片还是空白的：提交会按「AI 制卡」处理" : "";
+    sizeDock();
+    setPrimaryAction();
   }
 
   $("#btnBack").addEventListener("click", () => {
-    S.stage = "compose";
-    go("create");
-    rawInput.value = S.raw;
-    $("#charCount").textContent = S.raw.trim().length;
-    setType(S.type);
-    rawInput.focus();
+    if (S.page === "edit") leaveEdit();
   });
+
+  /** 卡片编辑页返回卡片库：改过东西就先问一句，别让人白改一场 */
+  function leaveEdit() {
+    const back = () => { S.editDraft = null; S.draft = null; go("library"); };
+    if (!S.editDraft || !editDirty()) { back(); return; }
+    modal({
+      title: "放弃这次修改？",
+      body: "<p>这张卡片上有还没保存的改动，返回卡片库会丢失它们。</p>",
+      actions: [
+        { label: "继续编辑" },
+        { label: "放弃修改", kind: "danger", onClick: back },
+      ],
+    });
+  }
+
+  $("#btnClear").addEventListener("click", clearCard);
 
   $("#btnReset").addEventListener("click", async () => {
     if (S.undo.length <= 1) return;
     S.undo.pop();
     const prev = S.undo[S.undo.length - 1];
     S.draft = { payload: structuredClone(prev.payload), docs: S.draft.docs, parts: S.draft.parts,
-                name: S.draft.name };
+                front_parts: S.draft.front_parts, name: S.draft.name };
     if (S.history.length) S.history.pop();
     S.rev = Math.max(0, S.rev - 1);
     S.imported = false;
@@ -1064,33 +1351,95 @@
     );
   });
 
+  /* 右上角主按钮：编辑页=保存修改，制作页=导入卡片库 */
   $("#btnImport").addEventListener("click", async () => {
+    if (S.page === "edit") { await saveEdit(); return; }
     if (!S.draft || S.imported) return;
+    if (isBlankCard()) {
+      modal({
+        title: "这张卡还是空的",
+        body: `<p>卡片上还没有主体和解释，没法存进卡片库。</p>
+               <p>可以直接在卡面上手写，或者在下方输入框里描述要做的卡片，再点「提交」。</p>`,
+        actions: [{ label: "知道了", kind: "primary" }],
+      });
+      return;
+    }
     const btn = $("#btnImport");
+    const name = S.draft.name || "这张卡";
     btn.disabled = true;
     try {
       const res = await api("/api/cards", { type: S.type, payload: S.draft.payload });
-      S.imported = true;
-      S.stats = res.stats;
+      S.stats = res.stats || S.stats;
       refreshStats();
-      setImportState();
-      renderPreview();
-      toast(`「${S.draft.name}」已入库，可在卡片库里导出`, {
+      // 存完直接开下一张空白卡：连着做同一种卡不用每次重新选类别
+      await loadBlank(S.type, { silent: true });
+      toast(`「${name}」已入库，可在卡片库里导出`, {
         kind: "ok", title: "导入成功",
         action: { label: "去卡片库", onClick: () => go("library") },
       });
     } catch (err) {
       btn.disabled = false;
-      modal({ title: "导入失败", body: `<p class="quote bad">${esc(err.message)}</p>` });
+      modal({ title: "还差一点内容", body: `<p class="quote bad">${esc(err.message)}</p>` });
     }
   });
+
+  /** 卡片编辑页：把改动写回卡片库里的这一张 */
+  async function saveEdit() {
+    if (!S.editDraft || !S.draft) return;
+    const btn = $("#btnImport");
+    const wasExported = !!S.editDraft.exported;
+    btn.disabled = true;
+    try {
+      const res = await api("/api/cards/update", {
+        id: S.editDraft.id,
+        type: S.editDraft.type,
+        payload: S.draft.payload,
+      });
+      const name = (res.card && res.card.name) || S.draft.name || "这张卡";
+      S.stats = res.stats || S.stats;
+      S.editDraft = null;
+      S.draft = null;
+      go("library");
+      if (wasExported) {
+        toast(`「${name}」已保存。这张卡之前导出过，记得重新导出一份 CSV，否则 Anki 里还是旧内容`, {
+          kind: "ok", title: "保存成功", duration: 9000,
+        });
+      } else {
+        toast(`「${name}」已保存`, { kind: "ok", title: "保存成功" });
+      }
+    } catch (err) {
+      btn.disabled = false;
+      modal({ title: "保存失败", body: `<p class="quote bad">${esc(err.message)}</p>` });
+    }
+  }
 
   const refineInput = $("#refineInput");
   function sizeDock() {
     refineInput.style.height = "auto";
-    refineInput.style.height = Math.min(refineInput.scrollHeight, 132) + "px";
+    refineInput.style.height = Math.min(refineInput.scrollHeight, 264) + "px";
   }
-  refineInput.addEventListener("input", sizeDock);
+  refineInput.addEventListener("input", () => {
+    if (S.page in S.dockText) S.dockText[S.page] = refineInput.value;
+    refineInput.title = S.page === "create" && isBlankCard()
+      ? "当前卡片还是空白的：提交会按「AI 制卡」处理" : "";
+    sizeDock();
+  });
+
+  /**
+   * 底部这一个按钮，含义由卡片自己决定：
+   * · 卡片还是空白 → 「制卡」：把输入框里的内容交给 AI 整理成一张卡；
+   * · 卡片已有内容 → 「微调」：按输入框里的意见改这张卡。
+   * 卡片编辑页永远是微调（那里改的是库里已有的卡）。
+   */
+  async function submitDock() {
+    if (S.busy) return;
+    if (!S.draft) { await loadBlank(S.type); return; }
+    if (S.page !== "edit" && isBlankCard()) { await doDraft(); return; }
+    await doRefine();
+  }
+  refineInput.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitDock(); }
+  });
 
   async function doRefine() {
     if (S.busy || !S.draft) return;
@@ -1118,11 +1467,14 @@
       });
       S.undo.push({ payload: structuredClone(data.payload) });
       S.history.push(instruction);
-      S.draft = { payload: data.payload, docs: data.docs, parts: data.parts, name: data.name };
+      S.draft = { payload: data.payload, docs: data.docs, parts: data.parts,
+                  front_parts: data.front_parts, name: data.name };
+      if (S.page === "edit" && S.editDraft) S.editDraft.draft = S.draft;
       EDIT.open.clear();
       S.rev += 1;
       S.imported = false;
       refineInput.value = "";
+      if (S.page in S.dockText) S.dockText[S.page] = "";
       sizeDock();
       renderPreview();
       toast("已按意见更新卡片", { kind: "ok" });
@@ -1131,6 +1483,14 @@
         modal({
           title: "该修改不支持",
           body: `<p class="quote bad">${esc(err.message)}</p><p>微调只作用于卡片内容（例句、释义、音标、解释条目），卡片结构、字段与排版由标准模板统一控制，以保证导入 Anki 后效果一致。</p>`,
+        });
+      } else if (err.code === "invalid_result") {
+        // 不是用户表述的问题：模型自己把卡改坏了，别把锅甩回去
+        modal({
+          title: "这次没改成",
+          body: `<p>模型这次把卡片改坏了（比如把所有解释都删了），已保留原样，没有动你当前的卡片。</p>
+                 <p>可以直接再点一次「提交」重试，或者换一种更具体的说法。</p>`,
+          actions: [{ label: "知道了", kind: "primary" }],
         });
       } else {
         modal({ title: "微调失败", body: `<p class="quote bad">${esc(err.message)}</p><p>请重试，或换一种表述方式。</p>` });
@@ -1142,10 +1502,7 @@
       refineInput.focus();
     }
   }
-  $("#btnRefine").addEventListener("click", doRefine);
-  refineInput.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); doRefine(); }
-  });
+  $("#btnRefine").addEventListener("click", submitDock);
 
   /* ------------------------------------------------------------ 页面2：卡片库 */
   function refreshStats() {
@@ -1200,7 +1557,7 @@
         : `<span class="unexported">未导出</span>`;
       return `<tr data-id="${c.id}" class="${sel ? "selected" : ""}">
         <td><label class="cb"><input type="checkbox" data-check="${c.id}" ${sel ? "checked" : ""}><span></span></label></td>
-        <td><div class="cell-name"><b title="${esc(c.name)}">${esc(c.name)}</b><span>${esc(c.summary || "—")}</span></div></td>
+        <td><div class="cell-name"><b class="name-link" role="button" tabindex="0" data-open="${c.id}" title="点击编辑「${esc(c.name)}」">${esc(c.name)}</b><span>${esc(c.summary || "—")}</span></div></td>
         <td><span class="tag type-tag ${typeCls}">${esc(c.type_label)}</span></td>
         <td><span class="time-cell">${fmtTime(c.created_at)}</span></td>
         <td>${exported}</td>
@@ -1214,6 +1571,14 @@
         cb.closest("tr").classList.toggle("selected", cb.checked);
         syncCheckAll();
         refreshStats();
+      });
+    });
+    // 卡片名称 = 进卡片编辑页的入口
+    $$("#cardBody .name-link").forEach((n) => {
+      const open = () => openEdit(n.dataset.open);
+      n.addEventListener("click", open);
+      n.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
       });
     });
     syncCheckAll();
@@ -1338,7 +1703,7 @@
     modal({ title: "还没有选择卡片", body: "<p>请先在左侧勾选要操作的卡片，或点击「选中所有未导出」。</p>" });
   }
 
-  $("#btnGoCreate").addEventListener("click", () => go("create"));
+  $("#btnGoCreate").addEventListener("click", () => openCreate());
 
   /* ------------------------------------------------------------ 页面3：设置 */
   function hasModel() {
@@ -1649,12 +2014,11 @@
     el.textContent = url ? `实际请求：${url}` : "";
   }
 
-  /** 侧边栏版本行：区分便携版 / 开发版，任何页面都显示正确 */
+  /** 侧边栏版本行：只显示版本号（如 beta 0.2.0），不再跟「便携版 / 开发版」后缀 */
   function paintVersion() {
-    const label = (S.app && S.app.label) || "beta 0.1.0";
-    const which = (S.app && S.app.frozen) ? "便携版" : "开发版";
+    const label = (S.app && S.app.label) || "beta 0.2.0";
     const el = $("#verLine");
-    if (el) el.textContent = `${label} · ${which}`;
+    if (el) el.textContent = label;
   }
 
   function fillSettings() {
@@ -1667,11 +2031,17 @@
     $("#inpTimeout").value = s.timeout || 90;
     $("#swJson").checked = !!s.structured_output;
     applyTheme(s.theme, s.accent, s.reduce_motion);
-    const label = (S.app && S.app.label) || "beta 0.1.0";
+    const label = (S.app && S.app.label) || "beta 0.2.0";
     $("#aboutVer").textContent = label;
     $("#aboutData").textContent = (S.paths && S.paths.data) || "—";
     $("#aboutMode").textContent = (S.app && S.app.frozen) ? "portable" : "dev";
     $("#aboutData").title = (S.paths && S.paths.data) || "";
+    $("#aboutLicense").textContent = (S.app && S.app.license) || "AGPL-3.0-or-later";
+    const repo = (S.app && S.app.repo) || "";
+    const repoEl = $("#aboutRepo");
+    repoEl.textContent = repo ? repo.replace(/^https?:\/\//, "") : "—";
+    repoEl.title = repo ? "点击在浏览器中打开" : "未配置项目主页";
+    repoEl.classList.toggle("is-link", !!repo);
     paintVersion();
   }
 
@@ -1866,47 +2236,48 @@
 
   const QUICK_HTML = `
     <div class="qs">
-      <p class="qs-lead">从零到一张能导进 Anki 的卡片，一共 6 步。左侧导航随时可以跳回对应页面。</p>
+      <p class="qs-lead">从零到一张能导进 Anki 的卡片，一共 5 步。左侧导航随时可以跳回对应页面。
+        「卡片制作」一页既能手写，也能让 AI 帮你写。</p>
 
       <div class="qs-step"><span class="qs-num">1</span><div class="qs-body">
-        <p class="qs-title">配置 AI（只需一次）</p>
+        <p class="qs-title">配置 AI（只需一次；也可以完全不用）</p>
         <p class="qs-desc">「设置 → AI 模型」选服务商（推荐 DeepSeek），粘贴 API Key，点「测试连接」看到绿色即通。
-          Key 在服务商控制台的 API Keys 页创建，只存在本机（DPAPI 加密）。</p></div></div>
+          Key 在服务商控制台的 API Keys 页创建，只存在本机（DPAPI 加密）。
+          不想配模型也行：卡面上点着写，一样能制卡、导出。</p></div></div>
 
       <div class="qs-step"><span class="qs-num">2</span><div class="qs-body">
-        <p class="qs-title">选类别，粘贴内容</p>
-        <p class="qs-desc">制卡页顶部选「单词 / 词组 / 好句」，把内容粘进输入框。<b>一次只放一个主体</b>
-          （一个单词、一个词组、一句句子）；放多个会弹窗提醒你拆开。</p></div></div>
+        <p class="qs-title">在「卡片制作」选类别，把内容交给 AI</p>
+        <p class="qs-desc">左上角选「单词 / 词组 / 好句」，在下方输入框里写内容或粘贴零散资料，点「提交」。
+          卡片还是空白时，提交就是<b>制卡</b>：AI 只补你没写的字段，<b>你写的解释原样保留</b>。
+          <b>一次只放一个主体</b>，放多个会弹窗提醒你拆开。</p></div></div>
 
       <div class="qs-step"><span class="qs-num">3</span><div class="qs-body">
-        <p class="qs-title">点「AI 制卡」</p>
-        <p class="qs-desc">AI 只补你没写的字段，<b>你写的解释原样保留</b>；如果这条解释在词典里查不到，
-          它不会硬凑词性和例句，卡片上就只显示你写的那句话。</p></div></div>
-
-      <div class="qs-step"><span class="qs-num">4</span><div class="qs-body">
-        <p class="qs-title">在「卡片预览」核对（背面可直接改）</p>
-        <p class="qs-desc">正面看主体、背面看释义。背面：点文字即可编辑；鼠标移到义项 / 例句上，
-          右上角浮出红色 <b>×</b>；义项下方圆形 <b>+</b> 新增一条解释；例句卡里也能加/删整对例句。<br>
-          调顺序用拖拽：按住义项卡的<b>空白处</b>上下拖，可调义项先后；按住例句卡的空白处拖，
-          可在该义项内部调例句先后（例句拖不出自己所在的义项）。<br>
+        <p class="qs-title">在卡片上直接改（正反面都能改）</p>
+        <p class="qs-desc">正面是主体，点一下直接改；改完背面和卡片名称会跟着变。背面：点文字即可编辑；
+          鼠标移到义项 / 例句上，右上角浮出红色 <b>×</b>；义项下方圆形 <b>+</b> 新增一条解释；
+          例句卡里也能加/删整对例句。<br>
+          选中例句或例句翻译里的字，按 <b>Ctrl+U</b> 可以加下划线标注（再按一次取消）。<br>
+          调顺序用拖拽：按住义项卡的<b>空白处</b>上下拖；按住例句卡空白处拖，只在该义项内部换位。<br>
           改错了点右上「撤销修改」。</p></div></div>
 
-      <div class="qs-step"><span class="qs-num">5</span><div class="qs-body">
-        <p class="qs-title">导入卡片库 → 导出 CSV</p>
-        <p class="qs-desc">确认无误点「导入卡片库」；到「卡片数据库」勾选卡片 →「导出卡片为 CSV」，
-          文件在 <code>data/exports</code>。</p></div></div>
+      <div class="qs-step"><span class="qs-num">4</span><div class="qs-body">
+        <p class="qs-title">卡上有内容了，同一个输入框就变成「微调」</p>
+        <p class="qs-desc">卡片不是空白时，在下方输入框写意见（例如「换一个更生活的例句」），点「提交」，
+          AI 只改你要求的地方，其余字段逐字保留。</p></div></div>
 
-      <div class="qs-step"><span class="qs-num">6</span><div class="qs-body">
-        <p class="qs-title">导入 Anki</p>
-        <p class="qs-desc">Anki → 文件 → 导入 → 选 CSV；笔记类型 <b>Basic（基础）</b>，
-          字段分隔符 <b>逗号</b>，<b>务必勾选「允许 HTML 字段」</b>。
-          卡片样式全部内联，不依赖外部 CSS，换电脑也不掉样式。</p></div></div>
+      <div class="qs-step"><span class="qs-num">5</span><div class="qs-body">
+        <p class="qs-title">存入卡片库 → 导出 CSV → 导入 Anki</p>
+        <p class="qs-desc">确认无误点「导入卡片库」（成功后自动开下一张空白卡）；到「卡片库」
+          勾选卡片 →「导出卡片为 CSV」，文件在 <code>data/exports</code>。
+          卡片库里的名称可以直接点进去改，改完点「保存修改」。<br>
+          Anki → 文件 → 导入 → 选 CSV；笔记类型 <b>Basic（基础）</b>，字段分隔符 <b>逗号</b>，
+          <b>务必勾选「允许 HTML 字段」</b>。卡片样式全部内联，换电脑也不掉样式。</p></div></div>
 
       <div class="qs-warn"><p class="qs-sub">三个最容易踩的坑</p>
         <ul>
           <li>一次粘了多个单词 / 句子 → 会弹窗提醒，拆成多条分别制卡。</li>
           <li>自己写的个性化解释没被补词性 / 例句 → 这是故意的（避免编造），需要就手动加。</li>
-          <li>预览页整页不滚动；卡片太长时鼠标放在卡片上滚轮，只在卡片内部滚。</li>
+          <li>整页不滚动；卡片太长时鼠标放在卡片上滚轮，只在卡片内部滚。</li>
         </ul></div>
     </div>`;
   function markQuickSeen() {
@@ -1977,6 +2348,91 @@
   }
   $("#btnChangelog").addEventListener("click", showChangelog);
 
+  /* ------------------------------------------------------------ 许可与主页 */
+  function copyText(text) {
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;left:-9999px;top:0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        toast("地址已复制", { kind: "ok" });
+      } catch (e) {
+        toast(text, { icon: "info", title: "请手动复制" });
+      }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast("地址已复制", { kind: "ok" })).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function repoUrl() {
+    return (S.app && S.app.repo) || "";
+  }
+
+  function openRepo(url) {
+    const target = url || repoUrl();
+    if (!target) {
+      toast("这一版没有配置项目主页", { kind: "bad" });
+      return;
+    }
+    api("/api/open-url", { url: target })
+      .then(() => toast("已在浏览器中打开项目主页", { kind: "ok" }))
+      .catch((err) => modal({
+        title: "打开失败",
+        body: `<p class="quote bad">${esc(err.message)}</p>`,
+        actions: url ? [{ label: "关闭" }] : [
+          { label: "关闭" },
+          { label: "复制地址", onClick: () => copyText(target) },
+        ],
+      }));
+  }
+
+  function showLicense() {
+    const lic = (S.app && S.app.license) || "AGPL-3.0-or-later";
+    const repo = repoUrl();
+    modal({
+      title: "许可信息",
+      body: `
+        <p class="qs-lead"><b>${esc((S.app && S.app.name) || "英语快卡")}
+          ${esc((S.app && S.app.en_name) || "CardLightning")}</b> 以
+          <b>GNU AGPL-3.0-or-later</b> 发布，采用「AGPL + 商业授权」双许可。</p>
+
+        <div class="qs-step"><span class="qs-num">1</span><div class="qs-body">
+          <p class="qs-title">个人、学习与教学</p>
+          <p class="qs-desc">可自由运行、修改和分发。分发（含修改后的版本）时须保留版权与许可声明，
+            并以同一许可公开完整源码。</p></div></div>
+
+        <div class="qs-step"><span class="qs-num">2</span><div class="qs-body">
+          <p class="qs-title">商业与闭源使用</p>
+          <p class="qs-desc">若要在闭源产品或商业服务中使用而不公开源码，需另行取得商业授权。</p></div></div>
+
+        <div class="qs-step"><span class="qs-num">3</span><div class="qs-body">
+          <p class="qs-title">第三方组件</p>
+          <p class="qs-desc">程序用到 Python、pywebview、pythonnet、clr-loader、PyInstaller 等组件，
+            各自的许可原文见程序目录下的 <code>第三方许可.txt</code>。</p></div></div>
+
+        <div class="qs-step"><span class="qs-num">4</span><div class="qs-body">
+          <p class="qs-title">许可全文</p>
+          <p class="qs-desc">本项目 <code>${esc(lic)}</code> 的完整文本见程序目录下的
+            <code>LICENSE.txt</code>。${repo ? `源码与问题反馈：<code>${esc(repo)}</code>` : ""}</p></div></div>
+      `,
+      actions: [
+        { label: "关闭" },
+        ...(repo ? [{ label: "打开项目主页", kind: "primary", onClick: () => openRepo() }] : []),
+      ],
+    });
+  }
+
+  $("#btnLicense").addEventListener("click", showLicense);
+  $("#btnRepo").addEventListener("click", () => openRepo());
+  $("#aboutRepo").addEventListener("click", () => { if ($("#aboutRepo").classList.contains("is-link")) openRepo(); });
+
   /* ------------------------------------------------------------ 启动 */
   let booted = false;
   async function boot() {
@@ -2008,7 +2464,7 @@
       }
     }
     go("create");
-    setType("word");
+    setType(S.type || "word");
     layoutSeg();
     setTimeout(layoutSeg, 120);
     setTimeout(layoutSeg, 600);
@@ -2027,11 +2483,13 @@
     if (!automate && S.settings && !S.settings.quick_start_seen) {
       setTimeout(showQuickStart, 800);
     }
+    // 旧链接里可能还留着 #manual / #preview，统一落到卡片制作
     const hash = (location.hash || "").replace("#", "");
-    if (PAGE_META[hash]) go(hash);
+    if (hash === "manual" || hash === "preview") go("create");
+    else if (PAGE_META[hash]) go(hash);
     if (!hasModel()) {
       setTimeout(() => {
-        toast("还没配置 AI 模型，制卡前请先在「设置」里填好 API Key", {
+        toast("还没配置 AI 模型：可以先在卡面上手写，或去「设置」填好 API Key 再用 AI 制卡", {
           duration: 6000, icon: "bolt", title: "提示",
           action: { label: "去设置", onClick: () => go("settings") },
         });
@@ -2040,48 +2498,38 @@
   }
 
   /**
-   * ?verify=1：自动走一遍「制卡 → 切到卡片数据库 → 切到设置 → 点回制卡」，
+   * ?verify=1：自动走一遍「载入卡片 → 切到卡片库 → 切到设置 → 点回卡片制作」，
    * 把导航结果一并写进 diag.log，用于回归「切页不丢卡」。
    */
   async function runFlowCheck() {
     const out = {};
     try {
       applyDraft(await api("/api/demo?type=word"), "word");
-      out.afterDraft = { page: S.page, stage: S.stage };
+      out.afterDraft = { page: S.page, hasCard: !!S.draft };
       go("library");
-      out.afterLibrary = { page: S.page, stage: S.stage };
+      out.afterLibrary = { page: S.page };
       go("settings");
-      out.afterSettings = { page: S.page, stage: S.stage };
+      out.afterSettings = { page: S.page };
       openCreate();
       out.afterBack = {
         page: S.page,
-        stage: S.stage,
         previewActive: document.querySelector("#view-preview").classList.contains("active"),
-        frontLoaded: !!document.querySelector("#frameFront").srcdoc,
+        frontLoaded: !!document.querySelector("#frontPaper .card-shell"),
         backRendered: !!document.querySelector("#backPaper .card-shell"),
         backFields: document.querySelectorAll("#backPaper .edit-field").length,
         backSenses: document.querySelectorAll("#backPaper .sense-wrap").length,
         undoDisabled: document.querySelector("#btnReset").disabled,
         imported: S.imported,
+        keptCard: (S.draft && S.draft.payload.headword) || "",
       };
-      // 从输入态切走再回来，应当还在输入态（不会跳到上一张卡的预览）
-      go("create");
+      // 空白卡：提交应当是「制卡」，不是「微调」
+      out.blankDetect = { blankNow: isBlankCard() };
+      await loadBlank("word", { silent: true });
+      out.blankAfterNew = isBlankCard();
+      // 新建后切走再回来，卡还在（不会被重置成空）
       go("library");
-      openCreate();
-      out.fromCompose = { page: S.page, stage: S.stage };
-
-      // 导入后再回「制卡」应当落在输入态，方便开新的一张
-      go("preview");
-      S.imported = true;
-      openCreate();
-      out.afterImported = { page: S.page, stage: S.stage };
-      S.imported = false;
-
-      // 清空后即使还留着 draft 引用，也不该再跳预览
-      go("preview");
-      document.querySelector("#btnClear").click();
-      openCreate();
-      out.afterClear = { page: S.page, stage: S.stage, hasDraft: !!S.draft };
+      go("create");
+      out.backFromLibrary = { page: S.page, hasCard: !!S.draft };
     } catch (err) {
       out.error = String(err && err.message ? err.message : err);
     }
@@ -2181,13 +2629,14 @@
     return out;
   }
 
-  /** ?verify=multi：验证「一次只能一个主体」的弹窗。 */
+  /** ?verify=multi：验证「一次只能一个主体」的弹窗（同行用分号分隔也要能拦住）。 */
   async function runMultiCheck() {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = {};
     try {
-      rawInput.value = "happy 高兴\nsad 难过";
-      S.raw = rawInput.value;
+      await loadBlank("word", { silent: true });
+      refineInput.value = "happy 高兴; sad 难过";
+      S.dockText.create = refineInput.value;
       await doDraft();
       await wait(260);
       const body = $("#modalBody");
@@ -2195,7 +2644,7 @@
       out.title = $("#modalTitle").textContent;
       out.hasEntries = body.textContent.includes("happy") && body.textContent.includes("sad");
       out.buttons = $$("#modalFoot .btn").map((b) => b.textContent.trim());
-      out.stage = S.stage;
+      out.page = S.page;
     } catch (err) {
       out.error = String(err && err.message ? err.message : err);
     }
@@ -2242,18 +2691,17 @@
           return { clientH: h.clientHeight, scrollH: h.scrollHeight, overflow: getComputedStyle(h).overflowY };
         })(),
         frames: (() => {
-          const f = document.querySelector("#frameFront");
-          let body = null;
-          try { body = f && f.contentDocument && f.contentDocument.body; } catch (e) { body = null; }
-          const shell = body && body.firstElementChild;
+          const front = document.querySelector("#frontPaper");
+          const frontCenter = front && front.querySelector(".front-center");
+          const frontShell = front && front.querySelector(".card-shell");
           const paper = document.querySelector("#backPaper");
           const paperShell = paper && paper.querySelector(".card-shell");
           return [
-            { sel: "#frameFront", clientH: f ? f.clientHeight : null,
-              bodyH: body ? body.clientHeight : null,
-              shellH: shell ? Math.round(shell.getBoundingClientRect().height) : null,
-              overflowY: body ? body.style.overflowY : null,
-              justify: body ? body.style.justifyContent : null },
+            { sel: "#frontPaper", clientH: front ? front.clientHeight : null,
+              centerH: frontCenter ? frontCenter.clientHeight : null,
+              shellH: frontShell ? Math.round(frontShell.getBoundingClientRect().height) : null,
+              overflowY: front ? getComputedStyle(front).overflowY : null,
+              justify: frontCenter ? getComputedStyle(frontCenter).justifyContent : null },
             { sel: "#backPaper", clientH: paper ? paper.clientHeight : null,
               shellH: paperShell ? Math.round(paperShell.getBoundingClientRect().height) : null,
               overflowY: paper ? getComputedStyle(paper).overflowY : null },

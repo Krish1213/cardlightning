@@ -171,20 +171,66 @@ def contains_headword(text: str, headword: str, is_phrase: bool = False) -> bool
     return bool(pattern.search("" if text is None else str(text)))
 
 
-def highlight_en(text: str, headword: str, is_phrase: bool) -> str:
-    """把英文文本里出现的主体词/词组包上下划线样式（先转义再包裹，安全）。"""
-    raw = "" if text is None else str(text)
-    head = (headword or "").strip()
-    if not raw or not head:
-        return esc(raw)
-    pattern = _headword_pattern(head, is_phrase)
+def _manual_spans(text: str, terms: Any, fold: bool) -> list[tuple[int, int]]:
+    """用户手标的下划线：按文本片段在句子里找位置（不存字符偏移）。"""
+    spans: list[tuple[int, int]] = []
+    hay = text.lower() if fold else text
+    for term in (terms or []):
+        t = str(term or "")
+        if not t:
+            continue
+        needle = t.lower() if fold else t
+        start = 0
+        while True:
+            i = hay.find(needle, start)
+            if i < 0:
+                break
+            spans.append((i, i + len(t)))
+            start = i + len(t)
+    return spans
+
+
+def _merge_spans(base: list[tuple[int, int]], extra: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """自动高亮优先：与之重叠的手标区间直接丢弃，避免嵌套出双份下划线。"""
+    out = sorted(base)
+    for s, e in sorted(extra):
+        if s >= e or any(s < be and e > bs for bs, be in out):
+            continue
+        out.append((s, e))
+    return sorted(out)
+
+
+def _wrap_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    if not spans:
+        return esc(text)
     out, last = [], 0
-    for m in pattern.finditer(raw):
-        out.append(esc(raw[last:m.start()]))
-        out.append(f'<span style="{S_HL}">{esc(m.group(0))}</span>')
-        last = m.end()
-    out.append(esc(raw[last:]))
+    for s, e in spans:
+        if s < last or e <= s:
+            continue
+        out.append(esc(text[last:s]))
+        out.append(f'<span class="hl" style="{S_HL}">{esc(text[s:e])}</span>')
+        last = e
+    out.append(esc(text[last:]))
     return "".join(out)
+
+
+def highlight_en(text: str, headword: str, is_phrase: bool,
+                 marks: Any = None) -> str:
+    """把英文文本里出现的主体词/词组包上下划线样式（先转义再包裹，安全）。
+
+    marks 是用户用 Ctrl+U 手标的片段，与主体词的高亮合并渲染。
+    """
+    raw = "" if text is None else str(text)
+    if not raw:
+        return ""
+    head = (headword or "").strip()
+    spans: list[tuple[int, int]] = []
+    if head:
+        pattern = _headword_pattern(head, is_phrase)
+        if pattern is not None:
+            spans = [(m.start(), m.end()) for m in pattern.finditer(raw)]
+    spans = _merge_spans(spans, _manual_spans(raw, marks, fold=True))
+    return _wrap_spans(raw, spans)
 
 
 def _meaning_terms(meanings: list[str]) -> list[str]:
@@ -200,22 +246,18 @@ def _meaning_terms(meanings: list[str]) -> list[str]:
     return sorted(terms, key=len, reverse=True)
 
 
-def highlight_zh(text: str, meanings: list[str]) -> str:
-    """把中文翻译里对应的释义词包上下划线样式。"""
+def highlight_zh(text: str, meanings: list[str], marks: Any = None) -> str:
+    """把中文翻译里对应的释义词包上下划线样式（marks 为手标片段）。"""
     raw = "" if text is None else str(text)
     if not raw:
         return ""
     terms = _meaning_terms(meanings)
-    if not terms:
-        return esc(raw)
-    pattern = re.compile("|".join(re.escape(t) for t in terms))
-    out, last = [], 0
-    for m in pattern.finditer(raw):
-        out.append(esc(raw[last:m.start()]))
-        out.append(f'<span style="{S_HL}">{esc(m.group(0))}</span>')
-        last = m.end()
-    out.append(esc(raw[last:]))
-    return "".join(out)
+    spans: list[tuple[int, int]] = []
+    if terms:
+        pattern = re.compile("|".join(re.escape(t) for t in terms))
+        spans = [(m.start(), m.end()) for m in pattern.finditer(raw)]
+    spans = _merge_spans(spans, _manual_spans(raw, marks, fold=False))
+    return _wrap_spans(raw, spans)
 
 
 # ------------------------------------------------------------------ 片段
@@ -226,6 +268,26 @@ def _meta_item(label: str, value: str, mono: bool = False) -> str:
     return (f'<span style="{S_META_ITEM}">'
             f'<span style="{S_META_LABEL}">{esc(label)}</span>'
             f'<span{vstyle}>{esc(value)}</span></span>')
+
+
+def front_parts(data: dict[str, Any]) -> dict[str, Any]:
+    """把卡片正面拆成结构化片段（供前端渲染可编辑正面）。
+
+    正面只有一个主体词，但它是整张卡的主键 —— 手动制卡和卡片编辑都要能直接改它，
+    所以这里把 head 也交出去（带 field=headword），前端据此挂 contenteditable。
+    结构必须与 render_pair() 的正面逐字符对应，见 tests/test_faithful.py。
+    """
+    t = data.get("type", "word")
+    head = (data.get("headword") or "").strip()
+    return {
+        "shell": S_SHELL,
+        "stage": S_FRONT_STAGE,
+        "head": {
+            "field": "headword",
+            "style": S_HEAD_FRONT_SENT if t == "sentence" else S_HEAD_FRONT,
+            "text": head,
+        },
+    }
 
 
 def back_parts(data: dict[str, Any]) -> dict[str, Any]:
@@ -242,6 +304,7 @@ def back_parts(data: dict[str, Any]) -> dict[str, Any]:
         return {
             "kind": "sentence",
             "shell": S_SHELL,
+            "hl_style": S_HL,
             "head": {"field": "headword", "style": S_HEAD_BACK_SENT, "text": head},
             "divider": None,
             "senses": [],
@@ -261,13 +324,15 @@ def back_parts(data: dict[str, Any]) -> dict[str, Any]:
     for sense in data.get("senses") or []:
         examples = []
         for ex in sense.get("examples") or []:
+            marks = ex.get("hl") if isinstance(ex.get("hl"), dict) else {}
             examples.append({
                 "style": S_EX,
                 "en": {"style": S_EX_EN,
-                       "html": highlight_en(ex.get("en", ""), head, is_phrase),
+                       "html": highlight_en(ex.get("en", ""), head, is_phrase, marks.get("en")),
                        "text": ex.get("en", "") or ""},
                 "zh": {"style": S_EX_ZH,
-                       "html": highlight_zh(ex.get("zh", ""), [sense.get("meaning", "")]),
+                       "html": highlight_zh(ex.get("zh", ""), [sense.get("meaning", "")],
+                                            marks.get("zh")),
                        "text": ex.get("zh", "") or ""},
             })
         senses.append({
@@ -294,6 +359,7 @@ def back_parts(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "kind": t,
         "shell": S_SHELL,
+        "hl_style": S_HL,
         "head": {"field": "headword", "style": S_HEAD_BACK, "text": head},
         "divider": {"style": S_DIVIDER},
         "senses": senses,

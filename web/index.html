@@ -65,13 +65,14 @@
         <span class="brand-sub">CardLightning</span>
       </div>
     </div>
+    <p class="brand-slogan">快速制作英语学习类 ANKI 卡片</p>
 
     <nav class="nav">
       <button class="nav-item active" data-page="create">
-        <svg class="ico"><use href="#i-cards"/></svg><span>制卡</span>
+        <svg class="ico"><use href="#i-spark"/></svg><span>卡片制作</span>
       </button>
       <button class="nav-item" data-page="library">
-        <svg class="ico"><use href="#i-library"/></svg><span>卡片数据库</span>
+        <svg class="ico"><use href="#i-library"/></svg><span>卡片库</span>
         <em class="nav-badge" id="navCount" hidden>0</em>
       </button>
       <button class="nav-item" data-page="settings">
@@ -89,7 +90,7 @@
         <p class="help-desc">从配置 AI 到导入 Anki 的完整流程，含三个最容易踩的坑。</p>
         <button class="help-btn" id="btnGuide">快速上手</button>
       </div>
-      <p class="ver" id="verLine">beta 0.1.0 · 便携版</p>
+      <p class="ver" id="verLine">beta 0.2.0</p>
     </div>
   </aside>
 
@@ -97,7 +98,7 @@
   <main class="main">
     <header class="topbar">
       <div class="page-head">
-        <h1 class="page-title" id="pageTitle">开始<em>制卡</em></h1>
+        <h1 class="page-title" id="pageTitle">AI 快速<em>制卡</em></h1>
         <p class="page-sub" id="pageSub">录入单词、词组或好句，交给 AI 整理成标准卡片</p>
       </div>
       <div class="top-actions">
@@ -109,59 +110,32 @@
 
     <div class="view-host" id="viewHost">
 
-      <!-- ---------------- 页面1：制卡 ---------------- -->
-      <section class="view active" id="view-create">
-        <div class="compose-panel">
-          <div class="compose-top">
-            <div class="seg" id="segType" role="tablist">
+      <!-- ---------------- 卡片制作 / 卡片编辑（同一张工作台） ---------------- -->
+      <section class="view" id="view-preview">
+        <div class="preview-head">
+          <div class="head-slot">
+            <button class="btn btn-ghost btn-icon" id="btnBack" title="返回" hidden>
+              <svg class="ico"><use href="#i-arrow-left"/></svg>
+            </button>
+            <!-- 卡片制作页：左上角是「单词 / 词组 / 好句」切换器（换类别 = 开一张该类别的空白卡） -->
+            <div class="seg seg-sm" id="segManual" role="tablist" data-seg="manual" hidden>
               <span class="seg-thumb"></span>
               <button class="seg-btn active" data-type="word" role="tab">单词</button>
               <button class="seg-btn" data-type="phrase" role="tab">词组</button>
               <button class="seg-btn" data-type="sentence" role="tab">好句</button>
             </div>
-            <div class="compose-actions">
-              <button class="btn btn-ghost" id="btnClear">
-                <svg class="ico"><use href="#i-eraser"/></svg>清空
-              </button>
-              <button class="btn btn-primary" id="btnDraft">
-                <svg class="ico"><use href="#i-spark"/></svg>AI 制卡
-              </button>
-            </div>
           </div>
-
-          <div class="editor-wrap" id="editorWrap">
-            <textarea id="rawInput" class="editor" spellcheck="false"
-              placeholder="把零散的内容粘进来就行 —— 单词、词性、音标、释义、例句混在一起也没关系。&#10;例如：apple  n. 苹果 /ˈæpl/ 复数 apples  例句：I ate an apple. 我吃了一个苹果。"></textarea>
-            <div class="editor-foot">
-              <button class="link-btn" id="btnSample">填入示例</button>
-              <span class="counter"><b id="charCount">0</b> 字</span>
-            </div>
-          </div>
-
-          <div class="loading-veil" id="loadVeil" hidden>
-            <div class="load-inner">
-              <div class="orbit"><i></i><i></i><i></i></div>
-              <p class="load-title" id="loadTitle">AI 正在解析…</p>
-              <p class="load-sub" id="loadSub">识别已给出的字段并补全缺失信息</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ---------------- 页面1b：卡片预览 ---------------- -->
-      <section class="view" id="view-preview">
-        <div class="preview-head">
-          <button class="btn btn-ghost btn-icon" id="btnBack" title="返回">
-            <svg class="ico"><use href="#i-arrow-left"/></svg>
-          </button>
-          <div class="preview-title">
-            <h2>卡片预览</h2>
+          <div class="preview-title" id="previewTitle" hidden>
+            <h2 id="previewH2">卡片编辑</h2>
             <p><span id="previewType">单词</span> · <span id="previewName">—</span>
-              <span class="rev-tag" id="revTag">初稿</span></p>
+              <span class="rev-tag" id="revTag" hidden>初稿</span></p>
           </div>
           <div class="preview-actions">
             <button class="btn btn-primary" id="btnImport">
               <svg class="ico"><use href="#i-import"/></svg>导入卡片库
+            </button>
+            <button class="btn btn-ghost" id="btnClear" disabled title="清空这张卡，回到空白状态">
+              <svg class="ico"><use href="#i-eraser"/></svg>清空卡片
             </button>
             <button class="btn btn-ghost" id="btnReset" disabled title="回到上一次修改前的卡片内容">
               <svg class="ico"><use href="#i-undo"/></svg>撤销修改
@@ -171,30 +145,40 @@
 
         <div class="preview-stage" id="previewStage">
           <figure class="card-slot">
-            <figcaption><span class="face-pill">正面</span><span class="face-hint">Front</span></figcaption>
-            <div class="frame"><iframe id="frameFront" title="卡片正面" sandbox="allow-same-origin"></iframe></div>
+            <figcaption>
+              <span class="face-pill">正面</span><span class="face-hint">Front</span>
+            </figcaption>
+            <div class="frame frame-edit frame-front">
+              <div class="paper front-paper" id="frontPaper" role="group" aria-label="卡片正面（可编辑主体）"></div>
+            </div>
           </figure>
           <figure class="card-slot">
             <figcaption>
               <span class="face-pill back">背面</span><span class="face-hint">Back</span>
-              <span class="edit-hint" id="editHint">可直接编辑</span>
             </figcaption>
             <div class="frame frame-edit">
               <div class="paper" id="backPaper" role="group" aria-label="卡片背面（可编辑）"></div>
             </div>
           </figure>
+
+          <div class="loading-veil" id="loadVeil" hidden>
+            <div class="load-inner">
+              <div class="orbit"><i></i><i></i><i></i></div>
+              <p class="load-title" id="loadTitle">AI 正在解析…</p>
+              <p class="load-sub" id="loadSub">识别已给出的字段并补全缺失信息</p>
+            </div>
+          </div>
         </div>
 
         <div class="dock">
           <div class="dock-inner">
             <svg class="ico dock-ico"><use href="#i-spark"/></svg>
-            <textarea id="refineInput" class="dock-input" rows="1" spellcheck="false"
-              placeholder="如需微调，请在此输入微调意见"></textarea>
+            <textarea id="refineInput" class="dock-input" rows="2" spellcheck="false"
+              placeholder="输入信息以制卡或进行卡片微调"></textarea>
             <button class="btn btn-primary btn-submit" id="btnRefine">
               提交<svg class="ico"><use href="#i-send"/></svg>
             </button>
           </div>
-          <p class="dock-tip">微调只改内容本身（换例句、改释义、增删解释），不会改变卡片结构与排版。</p>
         </div>
       </section>
 
@@ -241,9 +225,9 @@
           </table>
           <div class="empty-state" id="libEmpty" hidden>
             <div class="empty-art"><svg class="ico"><use href="#i-cards"/></svg></div>
-            <p class="empty-title">卡片数据库还是空的</p>
-            <p class="empty-sub">去「制卡」页面录入第一条内容，确认后点击「导入卡片库」。</p>
-            <button class="btn btn-soft" id="btnGoCreate">去制卡</button>
+            <p class="empty-title">卡片库还是空的</p>
+            <p class="empty-sub">去「卡片制作」写第一张卡：直接点卡面手写，或在下方输入框说明要做什么，交给 AI 整理。</p>
+            <button class="btn btn-soft" id="btnGoCreate">去卡片制作</button>
           </div>
         </div>
       </section>
@@ -380,11 +364,15 @@
             <div class="panel">
               <div class="panel-head">
                 <div class="panel-ico"><svg class="ico"><use href="#i-info"/></svg></div>
-                <div><h3>关于</h3><p>版本、数据位置与帮助</p></div>
+                <div><h3>关于</h3><p>版本、许可、数据位置与帮助</p></div>
               </div>
               <div class="about-rows">
                 <div class="about-row"><span>版本</span>
-                  <b id="aboutVer" class="ver-badge">beta 0.1.0</b></div>
+                  <b id="aboutVer" class="ver-badge">beta 0.2.0</b></div>
+                <div class="about-row"><span>许可证</span>
+                  <b id="aboutLicense" class="lic-badge">AGPL-3.0-or-later</b></div>
+                <div class="about-row"><span>项目主页</span>
+                  <code id="aboutRepo" class="repo-link" title="点击在浏览器中打开">—</code></div>
                 <div class="about-row"><span>数据目录</span>
                   <code id="aboutData">—</code></div>
                 <div class="about-row"><span>运行模式</span><b id="aboutMode">portable</b></div>
@@ -394,6 +382,8 @@
                 <button class="btn btn-ghost" id="btnOpenExports"><svg class="ico"><use href="#i-download"/></svg>导出目录</button>
                 <button class="btn btn-ghost" id="btnGuideIn"><svg class="ico"><use href="#i-help"/></svg>快速上手</button>
                 <button class="btn btn-ghost" id="btnChangelog"><svg class="ico"><use href="#i-history"/></svg>查看更新记录</button>
+                <button class="btn btn-ghost" id="btnLicense"><svg class="ico"><use href="#i-info"/></svg>许可信息</button>
+                <button class="btn btn-ghost" id="btnRepo"><svg class="ico"><use href="#i-link"/></svg>GitHub 项目页面</button>
               </div>
             </div>
           </div>

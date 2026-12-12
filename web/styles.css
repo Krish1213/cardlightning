@@ -163,6 +163,11 @@ body::before {
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-name { font-size: 15.5px; font-weight: 750; letter-spacing: .01em; }
 .brand-sub { font-size: 10.5px; font-weight: 600; color: var(--muted-2); letter-spacing: .16em; text-transform: uppercase; margin-top: 3px; }
+/* 图标区下方的一行说明：说明这个软件是干什么的 */
+.brand-slogan {
+  margin: -16px 0 22px; padding: 0 8px;
+  font-size: 11px; line-height: 1.5; color: var(--muted-2); letter-spacing: .02em;
+}
 
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav-item {
@@ -366,27 +371,8 @@ body::before {
   font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
 }
 
-/* ============================= 页面1 制卡 ============================= */
-#view-create.active { display: flex; flex-direction: column; min-height: calc(100vh - 128px); }
-#view-create .compose-panel { flex: 1 1 auto; display: flex; flex-direction: column; }
-#view-create .editor-wrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-#view-create .editor { flex: 1 1 auto; height: auto; min-height: 220px; }
-.compose-panel {
-  position: relative;
-  margin-top: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-xl);
-  padding: 18px 20px 14px;
-  box-shadow: var(--sh-md);
-  transition: box-shadow .3s var(--ease), border-color .3s;
-}
-.compose-panel:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
-  box-shadow: var(--sh-md), 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.compose-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-
+/* ============================= 卡片制作 / 编辑工作台 ============================= */
+/* 类别切换器（卡片制作页左上角）：单词 / 词组 / 好句 */
 .seg {
   position: relative; display: inline-flex; gap: 2px; padding: 4px;
   background: var(--surface-3); border-radius: var(--r-pill);
@@ -407,29 +393,12 @@ body::before {
 }
 .seg-btn:hover { color: var(--ink-2); }
 .seg-btn.active { color: var(--accent-ink); }
-.compose-actions { display: flex; gap: 9px; }
-
-.editor-wrap { margin-top: 14px; }
-.editor {
-  display: block; width: 100%; height: clamp(250px, 46vh, 470px);
-  padding: 4px 2px; border: 0; outline: 0; resize: vertical;
-  background: transparent; color: var(--ink);
-  font-family: inherit; font-size: 15px; line-height: 1.85;
-  caret-color: var(--accent);
-}
-.editor::placeholder { color: var(--muted-2); line-height: 1.9; }
-.editor-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  padding-top: 10px; border-top: 1px dashed var(--line);
-}
-.counter { font-size: 11.5px; color: var(--muted-2); }
-.counter b { color: var(--muted); font-weight: 700; }
 
 .loading-veil {
   position: absolute; inset: 0; z-index: 5;
   border-radius: var(--r-xl);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(6px);
   display: grid; place-items: center;
   animation: fadeIn .24s var(--ease) both;
 }
@@ -458,6 +427,12 @@ body::before {
 }
 
 .preview-head { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+/* 左侧槽位：返回键与「手动制卡」的类型切换器共用这一格，保证标题始终对齐 */
+.head-slot { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.head-slot > [hidden] { display: none; }
+.seg-sm { padding: 3px; }
+.seg-sm .seg-thumb { top: 3px; left: 3px; height: calc(100% - 6px); }
+.seg-sm .seg-btn { height: 30px; padding: 0 14px; font-size: 12.5px; }
 .preview-title { flex: 1; min-width: 0; }
 .preview-title h2 { margin: 0; font-size: 19px; font-weight: 780; letter-spacing: -.01em; }
 .preview-title p { margin: 5px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
@@ -469,9 +444,10 @@ body::before {
 }
 .rev-tag.pop { animation: pop .4s var(--ease); }
 @keyframes pop { 0% { transform: scale(.8); opacity: .4; } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
-.preview-actions { display: flex; gap: 9px; }
+.preview-actions { display: flex; gap: 9px; margin-left: auto; }
 
 .preview-stage {
+  position: relative;
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr);
   gap: 20px;
@@ -506,17 +482,16 @@ body::before {
 }
 .frame:hover { transform: translateY(-2px); box-shadow: 0 30px 70px -32px rgba(48, 28, 96, .5), 0 0 0 1px rgba(48, 28, 96, .06); }
 .frame iframe { display: block; width: 100%; height: 100%; min-height: 0; border: 0; background: #fff; }
-.edit-hint {
-  margin-left: auto; font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
-  color: var(--muted-2);
-}
-.edit-hint::before {
-  content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--accent); margin-right: 5px; vertical-align: 1px; opacity: .8;
-}
-
 /* 可编辑的背面：一张白纸，内容仍由 renderer 的内联样式渲染 */
 .frame-edit { align-items: stretch; }
+/* 可编辑的正面：主体在卡面内垂直居中，内容超长时改为顶对齐（由 fitFront 切类） */
+.frame-front .paper { display: flex; flex-direction: column; }
+.front-center {
+  flex: 1 0 auto;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.front-center.is-overflow { justify-content: flex-start; }
+.front-center > .card-shell { flex: 0 0 auto; }
 .paper {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
   background: #fff; border-radius: 18px; padding: 0;
@@ -660,12 +635,12 @@ body.is-card-drag { user-select: none; cursor: grabbing; }
 
 .dock {
   position: sticky; bottom: 0; z-index: 4;
-  margin-top: auto; padding: 10px 0 0;
+  margin-top: auto; padding: 8px 0 0;
   background: linear-gradient(to top, var(--bg) 30%, color-mix(in srgb, var(--bg) 0%, transparent));
 }
 .dock-inner {
   display: flex; align-items: flex-end; gap: 10px;
-  padding: 9px 9px 9px 16px;
+  padding: 10px 10px 10px 16px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -676,15 +651,16 @@ body.is-card-drag { user-select: none; cursor: grabbing; }
   border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
   box-shadow: var(--sh-md), 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent);
 }
-.dock-ico { color: var(--accent); margin-bottom: 12px; }
+.dock-ico { color: var(--accent); margin-bottom: 26px; }
+/* 制卡与微调共用一个输入框：高度按「两行起步、最多八行」给，
+   卡片区仍然自适应，不会被这条输入框挤出视野 */
 .dock-input {
-  flex: 1; min-height: 40px; max-height: 132px; padding: 10px 0;
+  flex: 1; min-height: 84px; max-height: 264px; padding: 10px 0;
   border: 0; outline: 0; resize: none; background: transparent;
-  font-family: inherit; font-size: 13.5px; line-height: 1.6; color: var(--ink);
+  font-family: inherit; font-size: 13.5px; line-height: 1.65; color: var(--ink);
 }
 .dock-input::placeholder { color: var(--muted-2); }
-.btn-submit { height: 40px; padding: 0 15px; }
-.dock-tip { margin: 7px 4px 0; font-size: 11px; color: var(--muted-2); }
+.btn-submit { height: 42px; padding: 0 15px; }
 
 /* ============================= 页面2 卡片库 ============================= */
 .toolbar {
@@ -740,6 +716,18 @@ th.sorted.desc .sort-ico { transform: rotate(180deg); }
 
 .cell-name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cell-name b { font-size: 13.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 卡片名称可点：点进去就是卡片编辑页。用强调色 + 悬停底色示意，不加下划线
+   （名称带 ellipsis 与 overflow:hidden，下划线会被盒子裁掉） */
+.cell-name b.name-link {
+  cursor: pointer; padding: 1px 4px; margin: -1px -4px;
+  border-radius: 6px; color: var(--accent-ink);
+  transition: color .16s, background .16s;
+}
+.cell-name b.name-link:hover, .cell-name b.name-link:focus-visible {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  outline: 0;
+}
 .cell-name span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .type-tag { background: var(--accent-soft); color: var(--accent-ink); }
 .type-tag.t-phrase { background: #eaf5ff; color: #1f7fd0; }
@@ -956,6 +944,20 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--accent-ink); background: var(--accent-soft);
   font-variant-numeric: tabular-nums;
 }
+.lic-badge {
+  font-size: 10.5px; font-weight: 750; letter-spacing: .01em;
+  padding: 2.5px 9px; border-radius: 999px;
+  color: var(--ink-2); background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
+}
+.about-row code.repo-link { max-width: 268px; }
+.about-row code.repo-link.is-link {
+  cursor: pointer;
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.about-row code.repo-link.is-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------------- 更新记录（关于 → 查看更新记录） ---------------- */
 .cl { display: flex; flex-direction: column; gap: 13px; }

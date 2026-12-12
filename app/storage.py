@@ -94,6 +94,34 @@ def insert(type_: str, data: dict[str, Any]) -> dict[str, Any]:
             conn.close()
 
 
+def update(card_id: int, type_: str, data: dict[str, Any]) -> dict[str, Any]:
+    """就地改写一张已有卡片（卡片编辑页用）。
+
+    created_at 与 last_exported_at 都保留原值：改内容不等于「没导出过」，
+    统计口径不因编辑而变。若这张卡以前导出过，界面会提醒重新导出。
+    """
+    init()
+    clean = models.finalize(type_, data)
+    ok, msg = models.validate(type_, clean)
+    if not ok:
+        raise ValueError(msg)
+    with _LOCK:
+        conn = _conn()
+        try:
+            cur = conn.execute(
+                "UPDATE cards SET type=?, headword=?, summary=?, payload=? WHERE id=?",
+                (type_, models.card_name(clean), models.summary(clean),
+                 json.dumps(clean, ensure_ascii=False), int(card_id)),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                raise ValueError("卡片不存在，可能已被删除")
+            row = conn.execute("SELECT * FROM cards WHERE id=?", (int(card_id),)).fetchone()
+            return _row_to_dict(row)
+        finally:
+            conn.close()
+
+
 def list_all() -> list[dict[str, Any]]:
     init()
     conn = _conn()

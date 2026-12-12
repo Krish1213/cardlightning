@@ -231,6 +231,38 @@ class TestBackPartsSameAsExport(unittest.TestCase):
             self.assertNotIn(banned, blob)
 
 
+def _js_like_front(parts: dict) -> str:
+    """复刻前端 renderFrontPaper() 的拼装：正面只有主体，编辑容器在宿主侧。"""
+    esc = renderer.esc
+    return (f'<div style="{parts["shell"]}"><div style="{parts["stage"]}">'
+            f'<div style="{parts["head"]["style"]}">{esc(parts["head"]["text"])}</div></div></div>')
+
+
+class TestFrontPartsSameAsExport(unittest.TestCase):
+    def test_parts_rebuild_equals_render_pair(self):
+        for t in ("word", "phrase", "sentence"):
+            with self.subTest(type=t):
+                data = models.finalize(t, fixtures.SAMPLES[t])
+                parts = renderer.front_parts(data)
+                self.assertEqual(_js_like_front(parts), renderer.render_pair(data)["front"])
+
+    def test_empty_headword_renders_placeholder_free_shell(self):
+        """手动制卡的空白卡：主体为空也不能崩，只是没有文字。"""
+        for t in ("word", "phrase", "sentence"):
+            with self.subTest(type=t):
+                data = models.for_render(t, {"headword": ""})
+                parts = renderer.front_parts(data)
+                self.assertEqual(parts["head"]["text"], "")
+                self.assertEqual(_js_like_front(parts), renderer.render_pair(data)["front"])
+
+    def test_parts_contain_no_editor_controls(self):
+        data = models.finalize("word", fixtures.SAMPLES["word"])
+        parts = renderer.front_parts(data)
+        blob = str(parts)
+        for banned in ("contenteditable", "edit-field", "card-del", "ghost-chip"):
+            self.assertNotIn(banned, blob)
+
+
 class TestContainsHeadword(unittest.TestCase):
     def test_inflections(self):
         self.assertTrue(renderer.contains_headword("He is resilient.", "resilient"))

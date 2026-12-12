@@ -34,7 +34,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: 单元测试
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -t tests -v
 
       - name: 检查 CHANGELOG.md 是否为最新
         run: python build/make_changelog.py --check

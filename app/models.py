@@ -30,6 +30,9 @@ REQUIRED_MSG = {
 
 MAX_SENSES = 30
 MAX_EXAMPLES = 3
+# 单次录入的字符上限：超过就不再原样拼进提示词（实测 26k 字符会把上下文撑爆、
+# 也让「一次只能一张卡」的判定变得不可控）。超出部分直接忽略并提示用户。
+MAX_RAW_CHARS = 2000
 
 
 def _s(v: Any) -> str:
@@ -57,13 +60,44 @@ def _as_list(v: Any) -> list:
     return [v]
 
 
-def normalize_example(raw: Any) -> dict[str, str]:
+_HL_FIELDS = ("en", "zh")
+MAX_MARKS = 20
+
+
+def _normalize_marks(raw: Any) -> dict[str, list[str]]:
+    """用户手标的下划线（Ctrl+U）按「文本片段」存，而不是字符偏移。
+
+    好处：改字、换模型、重渲染都不会把标注指到错误的字符上 —— 片段还在就还标，
+    片段没了就自然失效，不需要任何偏移校正。
+    """
+    box = raw if isinstance(raw, dict) else {}
+    out: dict[str, list[str]] = {}
+    for key in _HL_FIELDS:
+        values = box.get(key)
+        terms: list[str] = []
+        for item in (values if isinstance(values, list) else []):
+            t = _s(item).strip()
+            if not t or len(t) > 120 or t in terms:
+                continue
+            terms.append(t)
+            if len(terms) >= MAX_MARKS:
+                break
+        if terms:
+            out[key] = terms
+    return out
+
+
+def normalize_example(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         return {"en": raw.strip(), "zh": ""}
     if isinstance(raw, dict):
         en = _pick(raw, "en", "sentence", "example", "text", "english", "src", "front")
         zh = _pick(raw, "zh", "translation", "translate", "meaning", "chinese", "back", "cn")
-        return {"en": en, "zh": zh}
+        out = {"en": en, "zh": zh}
+        marks = _normalize_marks(raw.get("hl"))
+        if marks:
+            out["hl"] = marks
+        return out
     return {"en": "", "zh": ""}
 
 
@@ -146,7 +180,9 @@ def validate(type_: str, data: dict[str, Any]) -> tuple[bool, str]:
     # 「解释」不能是把主体词抄了一遍（模型有时会把用户录入的 headword 填进 meaning，
     # 那不是内容，只是回声）
     if not any(_s(s.get("meaning")) and _n(s.get("meaning")) != head_n for s in senses):
-        return False, "没有查到释义，请补充说明后重试"
+        # 这条只给「保存到卡片库」用（AI 取不到释义时由 server 另给文案）：
+        # 手动制卡和卡片编辑都是从零写，提示要直说该补什么
+        return False, "请至少填写一条解释（释义）；只写词性、音标或例句不算一条解释"
     return True, ""
 
 
@@ -284,13 +320,19 @@ def _fidelity(text: Any, raw: str) -> str:
 
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
+# 同一行里分隔多条录入的符号：分号 / 逗号 / 斜杠 / 竖线 / 顿号。
+# 只用来「切段」再各自判形态，所以宁可多切：切错了最多是漏判，不会误拦。
+_INLINE_SPLIT = re.compile(r"[;；,，/／|｜、]")
 
 
 def heuristic_multi(raw: str, type_: str) -> list[str]:
     """本地粗判「输入里有几个主体」，只用于明显情形，宁可漏判不误判。
 
     - 好句：按句末标点切分后，出现 2 个以上「>=3 个英文词」的句子；
-    - 单词/词组：出现 2 行以上「英文开头 + 同行有中文」的行，且首个英文词互不相同。
+    - 单词/词组：出现 2 段以上「英文开头 + 同段有中文」的内容，且首个英文词互不相同。
+      换行、分号、逗号、斜杠、竖线、顿号都算分段 ——
+      以前只按换行切，`apple 苹果; banana 香蕉` 这种同一行写两条会漏判，
+      结果模型只回第一条，第二条无声消失。
     """
     text = (raw or "").strip()
     if not text:
@@ -305,14 +347,16 @@ def heuristic_multi(raw: str, type_: str) -> list[str]:
         line = line.strip()
         if not line:
             continue
-        m = re.match(r"([A-Za-z][A-Za-z\-']*(?:\s+[A-Za-z][A-Za-z\-']*){0,3})\s+(\S.*)$", line)
-        if not m:
-            continue
-        if not re.search(r"[\u4e00-\u9fff]", m.group(2)):
-            continue
-        head = m.group(1).strip()
-        if head.lower() not in [h.lower() for h in heads]:
-            heads.append(head)
+        for seg in _INLINE_SPLIT.split(line):
+            m = re.match(r"([A-Za-z][A-Za-z\-']*(?:\s+[A-Za-z][A-Za-z\-']*){0,3})\s+(\S.*)$",
+                         seg.strip())
+            if not m:
+                continue
+            if not re.search(r"[\u4e00-\u9fff]", m.group(2)):
+                continue
+            head = m.group(1).strip()
+            if head.lower() not in [h.lower() for h in heads]:
+                heads.append(head)
     return heads if len(heads) >= 2 else []
 
 
@@ -326,10 +370,14 @@ def guard_draft(type_: str, data: dict[str, Any], meta: Any, raw: str) -> dict[s
     meta = meta if isinstance(meta, dict) else {}
     meta_senses = meta.get("senses") if isinstance(meta.get("senses"), list) else []
     multi = [str(x).strip() for x in (meta.get("multi_headword") or []) if str(x).strip()]
+    # 调用方（ai.draft_with_meta）可以在 _meta._notes 里塞「与内容无关但要告诉你」的提示，
+    # 比如义项过多被截断。这些只进界面提示，不进卡片。
+    notes.extend(str(x).strip() for x in (meta.get("_notes") or []) if str(x).strip())
 
     head = _s(data.get("headword"))
     if type_ == "sentence":
-        fixed = _raw_span(raw, head, trail_punct=True)
+        # 好句以原文为准：模型截断或改写都拉回原文那一整句
+        fixed = best_sentence(raw, head)
         if fixed and fixed != head:
             data["headword"] = fixed
         if any(isinstance(m, dict) and "translation" in (m.get("provided") or []) for m in meta_senses):
@@ -450,16 +498,30 @@ def has_latin(text: Any) -> bool:
     return bool(_LATIN_LETTER.search(str(text or "")))
 
 
+# 行首的列表标记：`1.` `1、` `(1)` `（1）` `[1]` `-` `•` `·` `*`
+# 全角括号与中文顿号都要覆盖 —— 从 Word / 微信里粘出来的清单基本都是全角。
+# 半角句点后必须跟空白或字母，否则 `3.14` 这种小数会被当成编号剥掉。
+_LIST_MARK = re.compile(
+    r"(?m)^[ \t]*(?:"
+    r"[-*•·–—]+[ \t]+"                              # 项目符号 / 短横
+    r"|[（(\[【]?\s*\d{1,2}\s*[)）\]】]\s*"          # (1) （1） [1] 【1】
+    r"|\d{1,2}\s*(?:[.．](?=\s|[A-Za-z])|[、。])[ \t]*"  # 1.  1．  1、  1。
+    r")"
+)
+
+
 def headword_span(raw: str, type_: str = "word") -> str:
     """从录入原文里抽出「主体那一段」，用于两件事：
 
     1. 判断用户是不是选错了类别（`duplicate sample` 在「单词」下应当提示改用「词组」）；
     2. 主键保真：卡片主体必须与用户写的这一段一致，模型不能自己截断或替换。
 
-    做法：取第一段连续英文词，去掉末尾的词性缩写（`apple n. 苹果` → `apple`）。
-    好句（sentence）不适用 —— 好句的原文回填由 `_raw_span` 负责。
+    做法：先剥掉行首的列表标记（`1.` `(1)` `-` `•` 等），再取第一段连续英文词，
+    去掉末尾的词性缩写（`apple n. 苹果` → `apple`）。
+    不剥标记的话，粘贴带编号的清单会把 `1. apple` 当成「两个词」，第一条就翻车。
+    好句（sentence）不适用 —— 好句的原文回填由 `best_sentence` / `_raw_span` 负责。
     """
-    text = (raw or "").strip()
+    text = _LIST_MARK.sub("", (raw or "").strip())
     if not text:
         return ""
     m = _EN_RUN.search(text)
@@ -498,6 +560,72 @@ def clip(text: Any, limit: int = 30) -> str:
     """把用户输入塞进报错文案前的统一截断：500 个词的输入不该把弹窗撑满。"""
     s = re.sub(r"\s+", " ", _s(text)).strip()
     return s if len(s) <= limit else s[:limit].rstrip() + "…"
+
+
+_SENT_END = re.compile(r"(?:[。！？…]+|[!?]+|\.+(?=\s|$|[\"'”’)\]）]))[\"'”’)\]）]*")
+
+
+def _sentence_chunks(text: str) -> list[str]:
+    """按句末标点把原文切成候选句（保留句末标点与收尾引号）。
+
+    句点必须后接空白 / 引号 / 结尾才算断句，否则 `p.m.`、`e.g.`、`3.14` 会被切断。
+    """
+    chunks, last = [], 0
+    for m in _SENT_END.finditer(text):
+        chunks.append(text[last:m.end()])
+        last = m.end()
+    if last < len(text):
+        chunks.append(text[last:])
+    return [c.strip() for c in chunks if c.strip()]
+
+
+def best_sentence(raw: str, hint: str = "") -> str:
+    """从原文里取出「那一整句」，用于好句卡的主体保真。
+
+    以前好句靠 `_raw_span` 回填：模型给半句（原文里找得到）就不换、给改写的整句
+    （找不到）也不换，两种都直接出卡 —— 卡上背的就不是用户写的那句话了。
+    这里改成「以原文为准」：模型说的就是整段原文时原样返回，否则切出候选句、
+    挑与模型结果最像的那一整句。
+    """
+    text = _LIST_MARK.sub("", _s(raw)).strip()
+    if not text or not has_latin(text):
+        return ""
+    hint_n = _n(hint)
+    if hint_n and hint_n == _n(text):
+        return text                      # 模型给的就是原文，一个字符都不用动
+    chunks = [c for c in _sentence_chunks(text) if has_latin(c)]
+    if not chunks:
+        return ""
+    if len(chunks) == 1 or not hint_n:
+        return chunks[0]
+    import difflib
+
+    best, score = chunks[0], -1.0
+    for c in chunks:
+        ratio = difflib.SequenceMatcher(None, _n(c), hint_n).ratio()
+        if ratio > score:
+            best, score = c, ratio
+    return best
+
+
+def meaning_is_echo(data: dict[str, Any], head: str) -> bool:
+    """释义是不是把主体原样抄了一遍（模型偶尔会这么「凑」一条解释）。
+
+    是的话，报「没取到释义」会让用户以为是查询失败，得直说模型在抄。
+    """
+    head_n = _n(head)
+    if not head_n:
+        return False
+    senses = data.get("senses") or []
+    seen = False
+    for s in senses:
+        m = _s(s.get("meaning"))
+        if not m:
+            continue
+        seen = True
+        if _n(m) != head_n:
+            return False
+    return seen
 
 
 def headword_verdict(meta: Any) -> dict[str, Any]:

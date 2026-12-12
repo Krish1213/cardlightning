@@ -9,13 +9,13 @@
 ## 怎么验证的
 
 <!-- 贴命令或步骤，例如：
-     python -m unittest discover -s tests → 183 passed
+     python -m unittest discover -s tests -t tests → 233 passed
      手工：词组卡输入 shoot up → 每条义项都有例句
 -->
 
 ## 自查
 
-- [ ] `python -m unittest discover -s tests` 全绿
+- [ ] `python -m unittest discover -s tests -t tests` 全绿
 - [ ] 改了结构 / 渲染 → 同步了 `tests/test_faithful.py`
 - [ ] 改了提示词 / `_meta` → 同步了 `docs/dev/05-AI提示词与容错.md`
 - [ ] 界面有可见变化 → 附截图，并重拍了 `docs/dev/baseline/`

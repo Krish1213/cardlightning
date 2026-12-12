@@ -159,6 +159,39 @@ class TestStorageAndExport(unittest.TestCase):
         self.assertEqual(storage.delete([a["id"]]), 1)
         self.assertEqual(storage.stats()["total"], 0)
 
+    def test_update_rewrites_in_place(self):
+        """卡片编辑页保存：同一张卡就地改写，制卡时间与导出标记保持原值。"""
+        card = storage.insert("word", fixtures.SAMPLES["word"])
+        storage.mark_exported([card["id"]], "2026-12-11 10:00:00")
+        updated = storage.update(card["id"], "word", {
+            "headword": "resilient",
+            "senses": [{"pos": "adj.", "meaning": "改过的释义", "phonetic": "",
+                        "plural": "", "examples": []}],
+        })
+        self.assertEqual(updated["id"], card["id"])
+        self.assertEqual(updated["name"], "resilient")
+        self.assertEqual(updated["payload"]["senses"][0]["meaning"], "改过的释义")
+        self.assertEqual(updated["created_at"], card["created_at"])
+        self.assertTrue(updated["exported"])
+        self.assertEqual(storage.stats()["total"], 1)
+
+    def test_update_changes_headword_and_type(self):
+        card = storage.insert("word", fixtures.SAMPLES["word"])
+        updated = storage.update(card["id"], "phrase", {
+            "headword": "look forward to",
+            "senses": [{"pos": "phr. v.", "meaning": "期待", "examples": []}],
+        })
+        self.assertEqual(updated["type"], "phrase")
+        self.assertEqual(updated["name"], "look forward to")
+        self.assertEqual(updated["summary"], "期待")
+
+    def test_update_rejects_invalid(self):
+        card = storage.insert("word", fixtures.SAMPLES["word"])
+        with self.assertRaises(ValueError):
+            storage.update(card["id"], "word", {"headword": "", "senses": []})
+        with self.assertRaises(ValueError):
+            storage.update(999999, "word", fixtures.SAMPLES["word"])
+
     def test_export_requires_selection(self):
         with self.assertRaises(ValueError):
             storage.build_csv([])
@@ -232,6 +265,28 @@ class TestAIParsingHelpers(unittest.TestCase):
                          "https://x.com/v1/chat/completions")
         self.assertEqual(ai._endpoint("https://y.com/compatible-mode/v1"),
                          "https://y.com/compatible-mode/v1/chat/completions")
+
+
+class TestAboutInfo(unittest.TestCase):
+    """设置 → 关于 用到的对外信息，以及「打开项目主页」的白名单约束。"""
+
+    def test_project_url_is_https(self):
+        from app import paths
+        self.assertTrue(paths.PROJECT_URL.startswith("https://"))
+        self.assertIn("github.com/", paths.PROJECT_URL)
+
+    def test_license_is_spdx_expression(self):
+        from app import paths
+        self.assertEqual(paths.LICENSE_ID, "AGPL-3.0-or-later")
+
+    def test_open_url_rejects_foreign_host(self):
+        """只允许项目主页：别的地址必须在真正打开浏览器之前就被拒。"""
+        from app import server
+        h = server.Handler.__new__(server.Handler)   # 不跑 __init__，不碰网络
+        for bad in ("https://example.com", "file:///C:/Windows", "javascript:alert(1)"):
+            with self.assertRaises(server.ApiError) as ctx:
+                h._open_url({"url": bad})
+            self.assertEqual(ctx.exception.code, "url_not_allowed")
 
 
 def _one_line(fragment: str) -> str:

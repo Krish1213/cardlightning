@@ -31,6 +31,8 @@ EXCLUDE_PARTS = {
     ".venv", "venv", ".pytest_cache", ".git",
 }
 EXCLUDE_SUFFIX = {".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".log"}
+# 以 . 开头的中间产物目录（如改名避让时的 build/.old_pyi）一律不进包
+EXCLUDE_DOT_DIRS = True
 
 README_DEV = """{name} {en} · 开发交接包 {label}
 ==========================================
@@ -72,6 +74,11 @@ def keep(path: Path) -> bool:
         return False
     if path.suffix in EXCLUDE_SUFFIX:
         return False
+    if EXCLUDE_DOT_DIRS:
+        # 目录层级里的隐藏目录不进包；.github 是正式交付目录，保留
+        for d in path.parts[:-1]:
+            if d.startswith(".") and d != ".github":
+                return False
     return True
 
 

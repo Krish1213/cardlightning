@@ -189,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(self._test(body))
             elif route == "/api/cards":
                 self._json(self._add_card(body))
+            elif route == "/api/cards/update":
+                self._json(self._update_card(body))
             elif route == "/api/cards/delete":
                 n = storage.delete(body.get("ids") or [])
                 self._json({"deleted": n, "stats": storage.stats()})
@@ -208,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"logged": True})
             elif route == "/api/open-folder":
                 self._json(self._open_folder(body))
+            elif route == "/api/open-url":
+                self._json(self._open_url(body))
             else:
                 self._send(404, b"Not Found", "text/plain; charset=utf-8")
         except ApiError as e:
@@ -229,7 +233,8 @@ class Handler(BaseHTTPRequestHandler):
         return {
             "app": {"name": paths.APP_NAME, "en_name": paths.APP_EN_NAME,
                     "version": paths.VERSION, "channel": paths.CHANNEL,
-                    "label": paths.VERSION_LABEL, "frozen": paths.is_frozen()},
+                    "label": paths.VERSION_LABEL, "frozen": paths.is_frozen(),
+                    "repo": paths.PROJECT_URL, "license": paths.LICENSE_ID},
             "settings": cfg().public_state(),
             "stats": storage.stats(),
             # 上限由后端下发：界面加义项/例句时按同一份数字拦，避免「加了却存不进去」
@@ -245,8 +250,8 @@ class Handler(BaseHTTPRequestHandler):
         pair = renderer.render_pair(data)
         docs = renderer.preview_docs(data)
         return {"payload": data, "front": pair["front"], "back": pair["back"], "docs": docs,
-                "parts": renderer.back_parts(data), "name": models.card_name(data),
-                "demo": True, "notes": []}
+                "parts": renderer.back_parts(data), "front_parts": renderer.front_parts(data),
+                "name": models.card_name(data), "demo": True, "notes": []}
 
     def _creds(self, body: dict) -> dict[str, Any]:
         override: dict[str, Any] = {
@@ -264,10 +269,23 @@ class Handler(BaseHTTPRequestHandler):
         type_ = str(body.get("type") or "").strip()
         raw = str(body.get("raw") or "").strip()
         allow_multi = bool(body.get("allow_multi"))
+        allow_long_word = bool(body.get("allow_long_word"))
         if type_ not in models.CARD_TYPES:
             raise ApiError("卡片类别不合法", "bad_type")
         if not raw:
             raise ai.AIError(models.REQUIRED_MSG[type_], "missing_headword")
+
+        notes: list[str] = []
+        # ⓪ 超长输入先截断：26k 字符原样进提示词既烧钱又不可控。
+        #    切在句末/换行处，不把词切一半；切了就说清楚，不静默。
+        if len(raw) > models.MAX_RAW_CHARS:
+            cut = raw[:models.MAX_RAW_CHARS]
+            edge = max(cut.rfind(ch) for ch in ".!?。！？…\n")
+            if edge >= 400:
+                cut = cut[:edge + 1]
+            raw = cut.strip()
+            notes.append(f"输入较长，只取了前 {len(raw)} 个字符参与制卡"
+                         f"（上限 {models.MAX_RAW_CHARS} 字符）")
 
         # ① 本地粗判：明显多条主体时直接拦，省掉一次模型调用
         if not allow_multi:
@@ -289,15 +307,26 @@ class Handler(BaseHTTPRequestHandler):
         span = models.headword_span(raw, type_)
         words = span.split()
         shown = models.clip(span or raw)
-        if type_ != "sentence" and not models.has_latin(raw):
+        # 所有类别都先要「有英文」—— 好句也不例外：纯中文在好句卡下曾被告知
+        # 「这只是个词，要制单词卡吗」，切过去照样被拦，等于把人绕了一圈。
+        if not models.has_latin(raw):
             raise ai.AIError(
                 f"「{shown}」里没有英文单词 —— 这个软件只做英语卡片，请录入英文内容。",
                 "not_a_word", extra={"headword": shown},
             )
-        if type_ == "word" and len(words) >= 2:
+        if type_ == "word" and len(words) >= 2 and not allow_long_word:
+            # 8 个词的句子以前先劝改词组、改过去又劝改好句，要跳两次；直接一步到位。
+            nxt = "sentence" if len(words) > 6 else "phrase"
+            if nxt == "sentence":
+                raise ai.AIError(
+                    f"「{shown}」有 {len(words)} 个词，更像一句话 —— 要制好句卡吗？",
+                    "wrong_type", extra={"suggest_type": nxt, "headword": span},
+                )
             raise ai.AIError(
-                f"「{shown}」看起来是 {len(words)} 个词，不是单个单词 —— 要制词组卡吗？",
-                "wrong_type", extra={"suggest_type": "phrase", "headword": span},
+                f"「{shown}」看起来是 {len(words)} 个词，不是单个单词 —— 要制词组卡吗？"
+                f"如果是专有名词（如 iPhone 15、New York），也可以直接按单词卡保留音标。",
+                "wrong_type",
+                extra={"suggest_type": nxt, "headword": span, "allow_word": True},
             )
         if type_ == "phrase" and len(words) == 1:
             raise ai.AIError(
@@ -332,6 +361,15 @@ class Handler(BaseHTTPRequestHandler):
                 f"这次给出的主体是「{models.clip(head)}」。",
                 "headword_changed", extra={"headword": head, "input": span},
             )
+        # ④b 好句同样要保真：模型给半句或改写过的句子时，拉回原文那一整句
+        #    （以前只靠 _raw_span「找得到就换」，截断的半句找得到、改写的整句找不到，
+        #     两种都会直接出卡，卡片背的不是用户写的那句话）
+        if type_ == "sentence":
+            sent = models.best_sentence(raw, head)
+            if sent and not models.same_headword(head, sent):
+                data["headword"] = sent
+                head = models.card_name(data)
+                notes.append("卡片主体已按你输入的整句还原，翻译请顺手核对一下")
         # ⑤ 主键层面：这个词形本身立不立得住。**与「解释写了什么」无关**。
         #    立不住有两种：模型说 explained=false；或模型的 lemma 与 headword 不是同一个词
         #    （acommodate → accommodate：那只是「猜你想写哪个词」，不能拿它的释义冒充）。
@@ -348,14 +386,20 @@ class Handler(BaseHTTPRequestHandler):
         # ⑥ 主键立得住，但这次一条可用释义都没拿到（取数失败，不是「主键没意义」）
         ok, _msg = models.validate(type_, data)
         if not ok:
+            if models.meaning_is_echo(data, head):
+                raise ai.AIError(
+                    f"模型把主体「{models.clip(head)}」直接抄进了解释的位置，没有给出真正的释义 —— "
+                    f"可以重试一次；如果它反复这样，把你要的解释写进输入框再制卡最稳。",
+                    "no_definition", extra={"hint": verdict["reason"] or models.meta_reason(meta)},
+                )
             raise ai.AIError(self._no_definition_msg(type_, head), "no_definition",
                              extra={"hint": verdict["reason"] or models.meta_reason(meta)})
 
         pair = renderer.render_pair(data)
         docs = renderer.preview_docs(data)
         return {"payload": data, "front": pair["front"], "back": pair["back"], "docs": docs,
-                "parts": renderer.back_parts(data), "name": models.card_name(data),
-                "notes": result["notes"]}
+                "parts": renderer.back_parts(data), "front_parts": renderer.front_parts(data),
+                "name": models.card_name(data), "notes": notes + result["notes"]}
 
     @staticmethod
     def _unknown_msg(head: str, suggest: str) -> str:
@@ -395,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
         pair = renderer.render_pair(data)
         docs = renderer.preview_docs(data)
         return {"payload": data, "front": pair["front"], "back": pair["back"], "docs": docs,
-                "parts": renderer.back_parts(data), "name": models.card_name(data)}
+                "parts": renderer.back_parts(data), "front_parts": renderer.front_parts(data),
+                "name": models.card_name(data)}
 
     def _refine(self, body: dict) -> dict[str, Any]:
         type_ = str(body.get("type") or "").strip()
@@ -414,7 +459,8 @@ class Handler(BaseHTTPRequestHandler):
         pair = renderer.render_pair(new_data)
         docs = renderer.preview_docs(new_data)
         return {"payload": new_data, "front": pair["front"], "back": pair["back"], "docs": docs,
-                "parts": renderer.back_parts(new_data), "name": models.card_name(new_data)}
+                "parts": renderer.back_parts(new_data), "front_parts": renderer.front_parts(new_data),
+                "name": models.card_name(new_data)}
 
     def _test(self, body: dict) -> dict[str, Any]:
         creds = cfg().active_credentials({
@@ -434,6 +480,21 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             raise ApiError(str(e), "invalid_card") from None
         return {"card": card, "stats": storage.stats()}
+
+    def _update_card(self, body: dict) -> dict[str, Any]:
+        """卡片编辑页保存：就地改写已有卡片，返库后卡片库立刻是新的。"""
+        type_ = str(body.get("type") or "").strip()
+        if type_ not in models.CARD_TYPES:
+            raise ApiError("卡片类别不合法", "bad_type")
+        try:
+            card_id = int(body.get("id"))
+        except (TypeError, ValueError):
+            raise ApiError("缺少卡片编号", "bad_id") from None
+        try:
+            card = storage.update(card_id, type_, body.get("payload") or {})
+        except ValueError as e:
+            raise ApiError(str(e), "invalid_card") from None
+        return {"card": card, "cards": storage.list_all(), "stats": storage.stats()}
 
     def _export(self, body: dict) -> dict[str, Any]:
         ids = [int(x) for x in (body.get("ids") or [])]
@@ -505,6 +566,26 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             raise ApiError(f"无法打开文件夹：{e}", "open_failed") from None
         return {"opened": path}
+
+    def _open_url(self, body: dict) -> dict[str, Any]:
+        """用系统默认浏览器打开项目主页。
+
+        只接受白名单地址（当前只有项目主页），避免这个接口被当成
+        「打开任意 URL」的通道滥用。
+        """
+        url = str(body.get("url") or paths.PROJECT_URL).strip()
+        allowed = {paths.PROJECT_URL, paths.PROJECT_URL.rstrip("/")}
+        if url not in allowed:
+            raise ApiError("只能打开项目主页", "url_not_allowed")
+        try:
+            if sys.platform == "win32":
+                os.startfile(url)  # noqa: S606
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url])
+        except Exception as e:  # noqa: BLE001
+            raise ApiError(f"无法打开浏览器：{e}", "open_failed") from None
+        return {"opened": url}
 
     def _download(self, query: dict) -> None:
         name = (query.get("name") or [""])[0]

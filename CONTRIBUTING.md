@@ -20,14 +20,14 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python run_cardlightning.py                 # 启动（源码模式）
-python -m unittest discover -s tests -v     # 跑测试，必须全绿
+python -m unittest discover -s tests -t tests -v   # 跑测试，必须全绿
 ```
 
 开发者文档从 `docs/dev/00-开发者入口.md` 开始读；架构、数据规范、接口、渲染规范、打包流程都在 `docs/dev/`。
 
 ## 提交前自查
 
-- [ ] `python -m unittest discover -s tests` 全绿（当前 183 条）
+- [ ] `python -m unittest discover -s tests -t tests` 全绿（当前 233 条）
 - [ ] 改了卡片结构 / 渲染 → 同步 `tests/test_faithful.py`（它用 Python 复刻前端拼装，逐字符比对导出 HTML）
 - [ ] 改了 `_meta` / 提示词 → 同步 `docs/dev/05-AI提示词与容错.md` 与相关单测
 - [ ] 改了 `.bat` 生成逻辑 → 确认仍是 **GBK + CRLF**（`tests/test_build_bat.py` 会拦）
