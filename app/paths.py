@@ -16,7 +16,7 @@ CHANNEL = "beta"
 VERSION_LABEL = f"{CHANNEL} {VERSION}"
 
 # 对外信息：设置 → 关于 里展示，也是「打开项目主页」的目标
-PROJECT_URL = "https://github.com/Krish1213/cardlightning"
+PROJECT_URL = "https://github.com/Krish1213/CardLightning"
 LICENSE_ID = "AGPL-3.0-or-later"
 
 # 环境变量：新名字优先，兼容旧版（老脚本/老文档仍在用 LEXIFORGE_DATA_DIR）
